@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const logLevelSchema = z.enum(['debug', 'info', 'warn', 'error']);
 const nodeEnvSchema = z.enum(['development', 'test', 'production']);
-const aiModeSchema = z.enum(['mock', 'disabled']);
+const aiModeSchema = z.enum(['mock', 'disabled', 'groq', 'gemini', 'openai_compatible']);
 
 const rawEnvSchema = z.object({
   NODE_ENV: nodeEnvSchema.default('development'),
@@ -23,7 +23,35 @@ const rawEnvSchema = z.object({
       'DATABASE_URL must start with postgres:// or postgresql://',
     ),
   LOG_LEVEL: logLevelSchema.default('info'),
+  // Server-side AI provider configuration — NEVER expose AI_API_KEY to frontend or Git.
   AI_PROVIDER_MODE: aiModeSchema.default('mock'),
+  AI_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined)),
+  AI_BASE_URL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .refine(
+      (v) =>
+        v === undefined ||
+        v.startsWith('https://') ||
+        v.startsWith('http://127.0.0.1') ||
+        v.startsWith('http://localhost'),
+      'AI_BASE_URL must use https:// (or localhost for local Ollama testing).',
+    ),
+  AI_MODEL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined)),
+  AI_PRIVACY_APPROVED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   SESSION_COOKIE_NAME: z
     .string()
     .regex(/^[a-zA-Z0-9_-]{3,40}$/)
@@ -38,6 +66,8 @@ const rawEnvSchema = z.object({
   RATE_LIMIT_AUTH_WINDOW_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
 });
 
+export type AIProviderModeEnv = z.infer<typeof aiModeSchema>;
+
 export interface AppConfig {
   readonly nodeEnv: z.infer<typeof nodeEnvSchema>;
   readonly apiHost: string;
@@ -45,7 +75,11 @@ export interface AppConfig {
   readonly corsOrigins: readonly string[];
   readonly databaseUrl: string | undefined;
   readonly logLevel: z.infer<typeof logLevelSchema>;
-  readonly aiProviderMode: z.infer<typeof aiModeSchema>;
+  readonly aiProviderMode: AIProviderModeEnv;
+  readonly aiApiKey: string | undefined;
+  readonly aiBaseUrl: string | undefined;
+  readonly aiModel: string | undefined;
+  readonly aiPrivacyApproved: boolean;
   readonly sessionCookieName: string;
   readonly csrfCookieName: string;
   readonly sessionTtlHours: number;
@@ -85,6 +119,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl: parsed.data.DATABASE_URL,
     logLevel: parsed.data.LOG_LEVEL,
     aiProviderMode: parsed.data.AI_PROVIDER_MODE,
+    aiApiKey: parsed.data.AI_API_KEY,
+    aiBaseUrl: parsed.data.AI_BASE_URL,
+    aiModel: parsed.data.AI_MODEL,
+    aiPrivacyApproved: parsed.data.AI_PRIVACY_APPROVED,
     sessionCookieName: parsed.data.SESSION_COOKIE_NAME,
     csrfCookieName: parsed.data.CSRF_COOKIE_NAME,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,

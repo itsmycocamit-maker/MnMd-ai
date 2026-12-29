@@ -410,6 +410,78 @@ export const approvalRequests = pgTable(
   ],
 );
 
+export const aiConversations = pgTable(
+  'ai_conversations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    brandId: uuid('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    title: text('title').notNull(),
+    primaryAgentRole: agentRoleEnum('primary_agent_role').notNull().default('orchestrator'),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('ai_conversations_brand_idx').on(table.brandId)],
+);
+
+export const aiStrategies = pgTable(
+  'ai_strategies',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    brandId: uuid('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id').references(() => aiConversations.id, {
+      onDelete: 'set null',
+    }),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    structuredPlan: jsonb('structured_plan').$type<Record<string, unknown>>().notNull(),
+    providerMode: text('provider_mode').notNull().default('mock'),
+    providerId: text('provider_id').notNull().default('mock-deterministic-local'),
+    modelId: text('model_id'),
+    provenance: dataProvenanceEnum('provenance').notNull().default('demo'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('ai_strategies_brand_idx').on(table.brandId)],
+);
+
+export const aiMessages = pgTable(
+  'ai_messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: 'cascade' }),
+    brandId: uuid('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    senderRole: text('sender_role').notNull(),
+    agentRole: agentRoleEnum('agent_role'),
+    content: text('content').notNull(),
+    providerMode: text('provider_mode').notNull().default('mock'),
+    providerId: text('provider_id').notNull().default('mock-deterministic-local'),
+    modelId: text('model_id'),
+    provenance: dataProvenanceEnum('provenance').notNull().default('demo'),
+    runId: uuid('run_id').references(() => aiAgentRuns.id, { onDelete: 'set null' }),
+    strategyId: uuid('strategy_id').references(() => aiStrategies.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ai_messages_conversation_idx').on(table.conversationId),
+    index('ai_messages_brand_idx').on(table.brandId),
+  ],
+);
+
 // =============================================================================
 // Module D: AI Influencer Studio (static concepts & disclosures; video deferred)
 // =============================================================================

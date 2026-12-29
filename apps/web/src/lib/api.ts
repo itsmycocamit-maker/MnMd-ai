@@ -1,6 +1,11 @@
 import {
   API_BASE_PATH,
+  type AIConversationSummary,
+  type AIMessageSummary,
+  type AIRunSummary,
+  type AIStrategySummary,
   type AgentDescriptor,
+  type ApprovalRequest,
   type BrandMemberSummary,
   type BrandProfile,
   type CampaignStatus,
@@ -8,12 +13,15 @@ import {
   type ConsequentialActionType,
   type CreateBrandInput,
   type CreateCampaignInput,
+  type CreateConversationInput,
   type CreatorPrivateProfile,
   type CreatorPublicProfile,
   type HealthResponse,
   type LoginInput,
   type PlatformMeta,
   type RegisterInput,
+  type ReviewApprovalInput,
+  type SendCopilotMessageInput,
   type SessionSummary,
   type SocialAccountSummary,
   type ToolRiskLevel,
@@ -61,9 +69,13 @@ export class ApiClientError extends Error {
 
 export interface AgentCatalogPayload {
   readonly gatewayMode: 'mock' | 'disabled' | 'live';
+  readonly configuredMode: string;
   readonly providerId: string;
+  readonly modelId: string | null;
   readonly externalCallsEnabled: boolean;
-  readonly provenance: 'demo';
+  readonly privacyApprovedForConfidential: boolean;
+  readonly missingCredentialReason: string | null;
+  readonly provenance: 'demo' | 'live';
   readonly humanApprovalRequiredActions: readonly ConsequentialActionType[];
   readonly agents: readonly AgentDescriptor[];
   readonly registeredTools: readonly {
@@ -73,6 +85,14 @@ export interface AgentCatalogPayload {
     readonly requiresHumanApproval: boolean;
     readonly maxSensitivity: string;
   }[];
+}
+
+export interface CopilotTurnResponse {
+  readonly userMessage: AIMessageSummary;
+  readonly assistantMessage: AIMessageSummary;
+  readonly strategy: AIStrategySummary | null;
+  readonly runId: string;
+  readonly approvalsCreated: readonly ApprovalRequest[];
 }
 
 export interface AuthPayload {
@@ -302,3 +322,50 @@ export const deleteMySocialAccount = (accountId: string) =>
 
 export const fetchCreatorPublicPreview = (creatorId: string) =>
   requestJson<CreatorPublicProfile>(`/creators/${creatorId}?view=public`);
+
+// Brand Marketing Copilot & Human Approvals
+export const fetchAIConversations = (brandId: string) =>
+  requestJson<{ items: readonly AIConversationSummary[] }>(
+    `/ai/workspaces/${brandId}/conversations`,
+  );
+
+export const createAIConversation = (brandId: string, input: CreateConversationInput) =>
+  requestJson<AIConversationSummary>(`/ai/workspaces/${brandId}/conversations`, {
+    method: 'POST',
+    body: input,
+  });
+
+export const fetchAIConversationDetail = (brandId: string, conversationId: string) =>
+  requestJson<{ conversation: AIConversationSummary; messages: readonly AIMessageSummary[] }>(
+    `/ai/workspaces/${brandId}/conversations/${conversationId}`,
+  );
+
+export const sendAICopilotMessage = (
+  brandId: string,
+  conversationId: string,
+  input: SendCopilotMessageInput,
+) =>
+  requestJson<CopilotTurnResponse>(
+    `/ai/workspaces/${brandId}/conversations/${conversationId}/messages`,
+    { method: 'POST', body: input },
+  );
+
+export const fetchAIStrategies = (brandId: string) =>
+  requestJson<{ items: readonly AIStrategySummary[] }>(`/ai/workspaces/${brandId}/strategies`);
+
+export const deleteAIStrategy = (brandId: string, strategyId: string) =>
+  requestJson<{ deleted: boolean }>(`/ai/workspaces/${brandId}/strategies/${strategyId}`, {
+    method: 'DELETE',
+  });
+
+export const fetchAIRuns = (brandId: string) =>
+  requestJson<{ items: readonly AIRunSummary[] }>(`/ai/workspaces/${brandId}/runs`);
+
+export const fetchAIApprovals = (brandId: string) =>
+  requestJson<{ items: readonly ApprovalRequest[] }>(`/ai/workspaces/${brandId}/approvals`);
+
+export const reviewAIApproval = (brandId: string, approvalId: string, input: ReviewApprovalInput) =>
+  requestJson<ApprovalRequest>(`/ai/workspaces/${brandId}/approvals/${approvalId}/review`, {
+    method: 'POST',
+    body: input,
+  });

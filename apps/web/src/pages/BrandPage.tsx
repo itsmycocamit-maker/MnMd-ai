@@ -424,6 +424,16 @@ export function BrandPage({
             {canWriteBrand ? (
               <>
                 <button
+                  id="btn-open-copilot"
+                  type="button"
+                  onClick={() => {
+                    onNavigate('agents');
+                  }}
+                  className="btn-primary"
+                >
+                  <span>AI Copilot</span>
+                </button>
+                <button
                   id="btn-edit-brand"
                   type="button"
                   onClick={() => {

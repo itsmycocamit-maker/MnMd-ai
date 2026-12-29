@@ -5,6 +5,11 @@ import { createAIRuntime, type AIRuntime } from './ai/registry.js';
 import type { AppConfig } from './config/env.js';
 import { createDatabaseHandle, type DatabaseHandle } from './db/client.js';
 import {
+  createDrizzleCopilotRepository,
+  unconfiguredCopilotRepository,
+  type CopilotRepository,
+} from './db/copilot-repository.js';
+import {
   createDrizzleRepository,
   unconfiguredRepository,
   type AppRepository,
@@ -35,6 +40,7 @@ export interface AppDependencies {
   readonly logger?: Logger;
   readonly database?: DatabaseHandle;
   readonly repository?: AppRepository;
+  readonly copilotRepository?: CopilotRepository;
   readonly sessionResolver?: SessionResolver;
   readonly aiRuntime?: AIRuntime;
   readonly emailDelivery?: PasswordResetDeliveryAdapter;
@@ -53,10 +59,21 @@ export function createApp(deps: AppDependencies): CreatedApp {
   const repository =
     deps.repository ??
     (database.db ? createDrizzleRepository(database.db) : unconfiguredRepository);
+  const copilotRepository =
+    deps.copilotRepository ??
+    (database.db ? createDrizzleCopilotRepository(database.db) : unconfiguredCopilotRepository);
   const sessionResolver =
     deps.sessionResolver ??
     (database.db ? createDbSessionResolver(database.db) : failClosedSessionResolver);
-  const aiRuntime = deps.aiRuntime ?? createAIRuntime(config.aiProviderMode);
+  const aiRuntime =
+    deps.aiRuntime ??
+    createAIRuntime({
+      mode: config.aiProviderMode,
+      apiKey: config.aiApiKey,
+      baseUrl: config.aiBaseUrl,
+      model: config.aiModel,
+      privacyApproved: config.aiPrivacyApproved,
+    });
   const emailDelivery = deps.emailDelivery ?? unconfiguredEmailDeliveryAdapter;
   const startedAtMs = Date.now();
 
@@ -103,7 +120,7 @@ export function createApp(deps: AppDependencies): CreatedApp {
   v1.route('/auth', createAuthRoutes(config, repository, emailDelivery, logger));
   v1.route('/brands', createBrandRoutes(repository));
   v1.route('/creators', createCreatorRoutes(repository));
-  v1.route('/ai', createAIRoutes(aiRuntime, repository));
+  v1.route('/ai', createAIRoutes(aiRuntime, repository, copilotRepository));
   v1.route('/admin', createAdminRoutes(database));
 
   app.route(API_BASE_PATH, v1);

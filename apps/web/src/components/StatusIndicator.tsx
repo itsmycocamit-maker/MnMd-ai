@@ -60,7 +60,7 @@ export function StatusIndicator({
   labelOverride,
 }: {
   readonly status: HonestStatusKind;
-  readonly labelOverride?: string;
+  readonly labelOverride?: string | undefined;
 }) {
   const visual = VISUAL_MAP[status];
   const Icon =

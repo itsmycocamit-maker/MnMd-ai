@@ -15,6 +15,13 @@
       "when": 1798522756543,
       "tag": "0001_melodic_calypso",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798523681260,
+      "tag": "0002_curious_the_executioner",
+      "breakpoints": true
     }
   ]
 }

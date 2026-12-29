@@ -12,18 +12,18 @@
 - Campaign CRUD (create, view, edit, list, archive) in INR integer paise with date/budget validation.
 - Live PostgreSQL 16 integration suite + desktop/Android Playwright E2E flows.
 
-## Phase 2 — Marketplace Workflow & Authorised Data Foundations (Recommended Next)
+## Phase 2 — Brand Marketing Copilot & Provider Adapters (Completed — v0.3.0)
+
+- Persistent brand AI conversations, saved structured strategies (INR paise), sanitized Postgres context via `ToolRegistry`.
+- Specialist orchestration (`orchestrator`, `brand_strategist`, `campaign_strategist`, `influencer_researcher`) + run/tool history.
+- Human approval queue review API & UI (`Approve`/`Reject`, RBAC, audit logs).
+- Real Groq/OpenAI-compatible & Gemini REST adapters + honest mock fallback + verified provider privacy comparison (`docs/AI_PROVIDER_COMPARISON.md`).
+
+## Phase 3 — Marketplace Workflow & Authorised Data Integrations (Recommended Next)
 
 - Campaign listing, creator applications, shortlisting, status workflow (`draft` → `pending_approval` → `active` → `completed`).
-- Authorised social account OAuth adapter interfaces (Instagram/YouTube) — strictly no scraping or bypassing platform rules.
-- Clearly labelled `demo` seed fixtures for local UI QA.
-
-## Phase 3 — AI Marketing Agent (Human-Approved Workflows)
-
-- Persistent agent run history and tool invocation logs.
-- Interactive approval queue UI for Brands/Creators/Admins.
-- Privacy-reviewed AI provider adapter evaluation (only after Project Lead approval).
-- First specialist drafts: Brand Strategist & Content Strategist (EN/Hinglish briefs).
+- Authorised Instagram/YouTube OAuth verification adapters — strictly no scraping or bypassing platform rules.
+- Live GroqCloud ZDR key activation (once founder authorises free key) + transactional email provider.
 
 ## Phase 4 — AI Influencer Studio (Static Concepts & Disclosures)
 

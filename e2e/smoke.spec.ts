@@ -23,9 +23,10 @@ test.describe('INFLUENCE AI Phase 1 end-to-end tests', () => {
     ).toBeVisible();
 
     await page.goto('/agents');
-    await expect(page.getByRole('heading', { name: 'AI Marketing Agent' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI Marketing Copilot' })).toBeVisible();
+    await expect(page.getByText('Demo / Mock adapter')).toBeVisible();
+    await page.locator('#tab-copilot-agents').click();
     await expect(page.getByText('Central AI Orchestrator')).toBeVisible();
-    await expect(page.getByText('mock-deterministic-local')).toBeVisible();
 
     await page.locator(isMobile ? '#nav-mobile-health' : '#nav-desktop-health').click();
     await expect(page.getByRole('heading', { name: 'System Health' })).toBeVisible();
@@ -129,5 +130,57 @@ test.describe('INFLUENCE AI Phase 1 end-to-end tests', () => {
       .innerText();
     expect(previewText).not.toContain('+91 90000 12345');
     expect(previewText).not.toContain(`e2e-creator-${suffix}@example.in`);
+  });
+
+  test('completes Brand Marketing Copilot chat, saved strategy inspection, human approval review, and run history', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!hasLiveDb, 'Requires DATABASE_URL pointing to PostgreSQL.');
+
+    const suffix = `${isMobile ? 'm' : 'd'}${Date.now()}`;
+    await page.goto('/auth');
+    await page.locator('#tab-auth-register').click();
+    await page.locator('#btn-role-brand_owner').click();
+    await page.locator('#reg-name').fill('E2E Copilot Owner');
+    await page.locator('#reg-email').fill(`e2e-copilot-${suffix}@example.in`);
+    await page.locator('#reg-password').fill('StrongCopilotPass123');
+    await page.locator('#btn-submit-register').click();
+
+    await page.locator('#brand-name').fill('Malabar Coffee Co');
+    await page.locator('#brand-category').fill('Beverages');
+    await page.locator('#brand-location').fill('Kochi');
+    await page.locator('#btn-save-brand').click();
+    await expect(page.getByRole('heading', { name: 'Malabar Coffee Co' })).toBeVisible();
+
+    await page.locator('#btn-open-copilot').click();
+    await expect(page.getByRole('heading', { name: 'AI Marketing Copilot' })).toBeVisible();
+    await expect(page.getByText(/simulated demo mode/i)).toBeVisible();
+
+    await page
+      .locator('#copilot-prompt')
+      .fill('Plan a 30-day specialty coffee launch across Instagram with Hinglish hooks.');
+    await page.locator('#copilot-budget').fill('80000');
+    await page.locator('#btn-send-copilot').click();
+
+    await expect(page.getByText(/saved structured strategy draft/i)).toBeVisible();
+    await expect(page.getByText('₹80,000').first()).toBeVisible();
+
+    // Inspect saved strategy
+    await page.locator('#tab-copilot-strategies').click();
+    await expect(page.getByText(/Malabar Coffee Co — Marketing Strategy/i)).toBeVisible();
+    await expect(page.getByText(/ASCI Influencer Advertising Guidelines/i)).toBeVisible();
+
+    // Approve first consequential action & reject second
+    await page.locator('#tab-copilot-approvals').click();
+    await page.getByRole('button', { name: 'Approve' }).first().click();
+    await expect(page.getByText(/action marked approved/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Reject' }).first().click();
+    await expect(page.getByText(/action rejected/i)).toBeVisible();
+
+    // Confirm orchestration run history recorded
+    await page.locator('#tab-copilot-agents').click();
+    await expect(page.getByText(/recent orchestration runs/i)).toBeVisible();
+    await expect(page.getByText('brand.get_context (executed)')).toBeVisible();
   });
 });

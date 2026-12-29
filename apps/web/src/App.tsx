@@ -114,7 +114,7 @@ function AppContent() {
       {route === 'auth' ? <AuthPage locale={locale} onNavigate={handleNavigate} /> : null}
       {route === 'brands' ? <BrandPage locale={locale} onNavigate={handleNavigate} /> : null}
       {route === 'creators' ? <CreatorPage locale={locale} onNavigate={handleNavigate} /> : null}
-      {route === 'agents' ? <AgentsPage /> : null}
+      {route === 'agents' ? <AgentsPage onNavigate={handleNavigate} /> : null}
       {route === 'studio' ? <StudioPage /> : null}
       {route === 'admin' ? <AdminPage /> : null}
       {route === 'account' ? <AccountPage onNavigate={handleNavigate} /> : null}

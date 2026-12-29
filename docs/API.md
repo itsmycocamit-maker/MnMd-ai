@@ -50,7 +50,18 @@ Cookie-authenticated unsafe requests (`POST`, `PUT`, `PATCH`, `DELETE`) require 
 - `DELETE /api/v1/creators/me/social-accounts/:accountId` — Remove own social account.
 - `GET /api/v1/creators/:creatorId` — Owner/admin sees private fields; others (or `?view=public`) receive sanitized public profile only.
 
-## AI Approvals & Admin
+## Brand Marketing Copilot, Strategies & Approvals (Phase 2)
 
+- `GET /api/v1/ai/workspaces/:brandId/conversations` — List brand AI conversations.
+- `POST /api/v1/ai/workspaces/:brandId/conversations` — Create persistent Copilot thread.
+- `GET /api/v1/ai/workspaces/:brandId/conversations/:conversationId` — Get conversation & messages.
+- `POST /api/v1/ai/workspaces/:brandId/conversations/:conversationId/messages` — Send prompt to `orchestrator`, `brand_strategist`, `campaign_strategist`, or `influencer_researcher`. Reads sanitized Postgres context via `ToolRegistry`, records `ai_agent_runs` + `ai_tool_invocations`, saves structured strategy (`ai_strategies`), and queues consequential actions as `pending` `approval_requests`. Returns `403 PRIVACY_BLOCKED` if confidential data targets an unapproved external provider.
+- `GET /api/v1/ai/workspaces/:brandId/strategies` — List saved structured marketing strategies.
+- `DELETE /api/v1/ai/workspaces/:brandId/strategies/:strategyId` — Delete a saved strategy.
+- `GET /api/v1/ai/workspaces/:brandId/runs` — List orchestration run & tool invocation history.
 - `GET / POST /api/v1/ai/workspaces/:brandId/approvals` — Workspace-scoped approval queue.
+- `POST /api/v1/ai/workspaces/:brandId/approvals/:approvalId/review` — Approve or reject a pending action (`ai:approve_action` — `brand_owner`/`admin` only; `409` if already reviewed). Records audit log; never auto-executes spend or external sends.
+
+## Admin
+
 - `GET /api/v1/admin/overview` — Guarded by `admin:read_overview` (`403` for brands/creators).

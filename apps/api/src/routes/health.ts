@@ -39,13 +39,18 @@ export function createHealthRoutes(
           configured: database.configured,
         },
         aiGateway: {
-          status: aiRuntime.gateway.mode === 'mock' ? 'mock' : 'not_configured',
-          mode: aiRuntime.gateway.mode,
-          externalCallsEnabled: aiRuntime.gateway.externalCallsEnabled,
+          status:
+            aiRuntime.status.activeMode === 'live'
+              ? 'up'
+              : aiRuntime.status.activeMode === 'mock'
+                ? 'mock'
+                : 'not_configured',
+          mode: aiRuntime.status.activeMode,
+          externalCallsEnabled: aiRuntime.status.externalCallsEnabled,
           message:
-            aiRuntime.gateway.mode === 'mock'
-              ? 'Deterministic local mock adapter active. Zero external AI calls or charges.'
-              : 'AI gateway disabled.',
+            aiRuntime.status.activeMode === 'live'
+              ? `Live AI provider active (${aiRuntime.status.providerId}).`
+              : (aiRuntime.status.missingCredentialReason ?? 'AI gateway disabled.'),
         },
       },
     };

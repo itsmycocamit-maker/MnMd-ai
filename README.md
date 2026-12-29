@@ -1,16 +1,13 @@
 # INFLUENCE AI
 
-India-first, globally scalable AI-powered influencer marketing platform — **Phase 1 Complete (v0.2.0)**.
+India-first, globally scalable AI-powered influencer marketing platform — **Phase 2 Complete (v0.3.0)**.
 
-> **Repository Privacy Notice**: This repository is intended to stay **private**. If GitHub shows it as Public, switch visibility to **Private** in GitHub Settings → Danger Zone → Change visibility.
+Repository intentionally kept **PUBLIC** per founder instruction. All API keys, `.env` files, and private credentials stay strictly server-side and excluded via `.gitignore`.
 
-## Implemented in Phase 1
+## Implemented Through Phase 2
 
-- **Complete Authentication & Session Security**: Registration (`brand_owner` / `creator`), Login (dummy-hash timing guard), Logout, `HttpOnly` + `SameSite=Lax` cookies, synchronizer-token CSRF protection (`X-CSRF-Token`), auth rate limiting, session listing & revocation, password change, honest development-only password reset workflow (no fake email delivery, tokens never logged), and PostgreSQL `audit_logs`.
-- **Brand Onboarding & Team Management**: Brand creation (with owner membership inside a transaction), profile editing (business name, industry, description, website, location, private contact email/phone), multi-brand switcher, team member management by email.
-- **Creator Onboarding & Privacy Separation**: Profile creation/editing (handle, name, location, language, niches, content categories, bio, self-reported audience), self-reported social accounts CRUD (explicitly marked `Unverified / Not OAuth verified`), private contact/rate fields, and live sanitized **Public Profile Preview** (`?view=public`).
-- **INR Campaign Management**: Create, view, edit, list (with archived filter), and archive campaigns stored in integer paise (`BIGINT`), with validated dates (`endDate >= startDate`), platforms, target audience, and creator niches.
-- **Mobile-first Web Experience**: React 19 + Vite + Tailwind CSS v4 Android-ready PWA with English/Hinglish switcher, Sign In/Register/Reset flows, Brand & Creator dashboards, Account & Sessions page, AI Agent catalog (`MockAIAdapter`), and honest System Health screen.
+- **Phase 0 & 1**: Monorepo, strict TS/ESLint/Prettier, complete auth (HttpOnly cookies, CSRF, rate limiting, session revocation, honest dev password reset, `scrypt` `N=131072`), Brand onboarding & team members, Creator onboarding & self-reported socials with sanitized public preview, INR Campaign CRUD/archive.
+- **Phase 2 — Brand Marketing Copilot**: Persistent brand-specific AI conversations & saved structured marketing strategies in PostgreSQL (`ai_conversations`, `ai_messages`, `ai_strategies`), sanitized context retrieval via `ToolRegistry`, specialist orchestration (`orchestrator`, `brand_strategist`, `campaign_strategist`, `influencer_researcher`), human approval queue with `Approve`/`Reject` review API & UI, and provider-independent REST adapters for **GroqCloud / OpenAI-compatible** & **Google Gemini** (honestly falling back to `MockAIAdapter` when `AI_API_KEY` is unset).
 
 ## Quick Start (Free & Local)
 
@@ -36,6 +33,7 @@ DATABASE_URL=postgresql://influence:influence_local_dev@127.0.0.1:5432/influence
 
 ## Documentation
 
+- [AI Provider Comparison & Free-Tier Setup](docs/AI_PROVIDER_COMPARISON.md)
 - [API Reference](docs/API.md)
 - [Architecture & Decisions](docs/ARCHITECTURE.md)
 - [Database & Security Design](docs/DATABASE_AND_SECURITY.md)
