@@ -5,8 +5,10 @@ node_modules
 .github
 .env
 .env.*
-apps/web
-apps/mobile
+apps/web/*
+!apps/web/package.json
+apps/mobile/*
+!apps/mobile/package.json
 e2e
 docs
 playwright-report

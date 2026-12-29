@@ -39,7 +39,7 @@ export function createDatabaseHandle(databaseUrl: string | undefined): DatabaseH
     connectionString: databaseUrl,
     max: 10,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 3_000,
+    connectionTimeoutMillis: 10_000,
   });
 
   const db = drizzle(pool, { schema });
