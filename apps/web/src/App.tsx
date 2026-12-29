@@ -3,9 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import type { HonestStatusKind } from './components/StatusIndicator';
 import { fetchHealth, fetchMeta } from './lib/api';
+import { AuthProvider } from './lib/auth';
 import { NAV_ITEMS, type RouteKey } from './lib/routes';
+import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
 import { AgentsPage } from './pages/AgentsPage';
+import { AuthPage } from './pages/AuthPage';
 import { BrandPage } from './pages/BrandPage';
 import { CreatorPage } from './pages/CreatorPage';
 import { HealthPage } from './pages/HealthPage';
@@ -21,7 +24,7 @@ function pathnameFromRoute(route: RouteKey): string {
   return NAV_ITEMS.find((item) => item.key === route)?.path ?? '/';
 }
 
-export function App() {
+function AppContent() {
   const [route, setRoute] = useState<RouteKey>(() => routeFromPathname(window.location.pathname));
   const [locale, setLocale] = useState<SupportedLocale>('en-IN');
 
@@ -108,11 +111,13 @@ export function App() {
           onNavigate={handleNavigate}
         />
       ) : null}
-      {route === 'brands' ? <BrandPage /> : null}
-      {route === 'creators' ? <CreatorPage /> : null}
+      {route === 'auth' ? <AuthPage locale={locale} onNavigate={handleNavigate} /> : null}
+      {route === 'brands' ? <BrandPage locale={locale} onNavigate={handleNavigate} /> : null}
+      {route === 'creators' ? <CreatorPage locale={locale} onNavigate={handleNavigate} /> : null}
       {route === 'agents' ? <AgentsPage /> : null}
       {route === 'studio' ? <StudioPage /> : null}
       {route === 'admin' ? <AdminPage /> : null}
+      {route === 'account' ? <AccountPage onNavigate={handleNavigate} /> : null}
       {route === 'health' ? (
         <HealthPage
           locale={locale}
@@ -130,5 +135,13 @@ export function App() {
         />
       ) : null}
     </AppShell>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
   );
 }

@@ -1,10 +1,27 @@
 import {
   API_BASE_PATH,
   type AgentDescriptor,
+  type BrandMemberSummary,
+  type BrandProfile,
+  type CampaignStatus,
+  type CampaignSummary,
   type ConsequentialActionType,
+  type CreateBrandInput,
+  type CreateCampaignInput,
+  type CreatorPrivateProfile,
+  type CreatorPublicProfile,
   type HealthResponse,
+  type LoginInput,
   type PlatformMeta,
+  type RegisterInput,
+  type SessionSummary,
+  type SocialAccountSummary,
   type ToolRiskLevel,
+  type UpdateBrandInput,
+  type UpdateCampaignInput,
+  type UpsertCreatorProfileInput,
+  type UpsertSocialAccountInput,
+  type UserSummary,
 } from '@influence-ai/shared';
 
 const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '';
@@ -16,6 +33,30 @@ export interface ApiFetchResult<T> {
   readonly requestId: string;
   readonly latencyMs: number;
   readonly httpStatus: number;
+}
+
+export interface ApiFieldError {
+  readonly field?: string;
+  readonly message: string;
+}
+
+export class ApiClientError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly details: readonly ApiFieldError[];
+
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    details: readonly ApiFieldError[] = [],
+  ) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
 }
 
 export interface AgentCatalogPayload {
@@ -34,68 +75,230 @@ export interface AgentCatalogPayload {
   }[];
 }
 
+export interface AuthPayload {
+  readonly user: UserSummary;
+  readonly csrfToken: string | null;
+  readonly brandIds: readonly string[];
+  readonly sessionExpiresAt?: string;
+  readonly sessionId?: string;
+}
+
 interface Envelope<T> {
   readonly ok: boolean;
   readonly data?: T;
   readonly error?: {
     readonly code: string;
     readonly message: string;
+    readonly details?: ApiFieldError[];
   };
   readonly meta?: {
     readonly requestId: string;
   };
 }
 
-async function requestJson<T>(path: string, signal?: AbortSignal): Promise<ApiFetchResult<T>> {
+let inMemoryCsrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  inMemoryCsrfToken = token;
+}
+
+function readCsrfCookie(): string | null {
+  const cookies = document.cookie.split(';');
+  for (const part of cookies) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith('influence_csrf=')) {
+      return decodeURIComponent(trimmed.slice('influence_csrf='.length));
+    }
+  }
+  return null;
+}
+
+async function requestJson<T>(
+  path: string,
+  options?: {
+    readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    readonly body?: unknown;
+    readonly signal?: AbortSignal;
+    readonly allowNonOkEnvelope?: boolean;
+  },
+): Promise<ApiFetchResult<T>> {
+  const method = options?.method ?? 'GET';
   const start = performance.now();
   const controller = new AbortController();
   const timeout = window.setTimeout(() => {
     controller.abort();
-  }, 6000);
+  }, 15_000);
 
   const onParentAbort = (): void => {
     controller.abort();
   };
-  signal?.addEventListener('abort', onParentAbort);
+  options?.signal?.addEventListener('abort', onParentAbort);
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options?.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (method !== 'GET') {
+    const csrf = inMemoryCsrfToken ?? readCsrfCookie();
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
+  }
 
   try {
-    const response = await fetch(`${API_ROOT}${path}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
+    const init: RequestInit = {
+      method,
+      headers,
+      credentials: 'include',
       signal: controller.signal,
-    });
+    };
+    if (options?.body !== undefined) {
+      init.body = JSON.stringify(options.body);
+    }
+    const response = await fetch(`${API_ROOT}${path}`, init);
     const latencyMs = Math.round(performance.now() - start);
     const body = (await response.json()) as Envelope<T>;
     const requestId = response.headers.get('X-Request-ID') ?? body.meta?.requestId ?? 'unavailable';
 
-    if (!body.data) {
-      throw new Error(
-        body.error?.message ?? `Unexpected empty response (HTTP ${response.status}).`,
+    if (!response.ok && !(options?.allowNonOkEnvelope && body.data !== undefined)) {
+      throw new ApiClientError(
+        body.error?.code ?? 'INTERNAL_ERROR',
+        body.error?.message ?? `Request failed (HTTP ${response.status}).`,
+        response.status,
+        body.error?.details ?? [],
       );
     }
 
-    return {
-      data: body.data,
-      requestId,
-      latencyMs,
-      httpStatus: response.status,
-    };
+    if (body.data === undefined) {
+      throw new ApiClientError(
+        body.error?.code ?? 'INTERNAL_ERROR',
+        body.error?.message ?? `Unexpected empty response (HTTP ${response.status}).`,
+        response.status,
+      );
+    }
+
+    return { data: body.data, requestId, latencyMs, httpStatus: response.status };
   } finally {
     window.clearTimeout(timeout);
-    signal?.removeEventListener('abort', onParentAbort);
+    options?.signal?.removeEventListener('abort', onParentAbort);
   }
 }
 
-export function fetchHealth(signal?: AbortSignal): Promise<ApiFetchResult<HealthResponse>> {
-  return requestJson<HealthResponse>('/health', signal);
-}
+// Health & Metadata
+export const fetchHealth = (signal?: AbortSignal) =>
+  requestJson<HealthResponse>('/health', {
+    ...(signal ? { signal } : {}),
+    allowNonOkEnvelope: true,
+  });
 
-export function fetchMeta(signal?: AbortSignal): Promise<ApiFetchResult<PlatformMeta>> {
-  return requestJson<PlatformMeta>('/meta', signal);
-}
+export const fetchMeta = (signal?: AbortSignal) =>
+  requestJson<PlatformMeta>('/meta', signal ? { signal } : undefined);
 
-export function fetchAgentCatalog(
-  signal?: AbortSignal,
-): Promise<ApiFetchResult<AgentCatalogPayload>> {
-  return requestJson<AgentCatalogPayload>('/ai/agents', signal);
-}
+export const fetchAgentCatalog = (signal?: AbortSignal) =>
+  requestJson<AgentCatalogPayload>('/ai/agents', signal ? { signal } : undefined);
+
+// Auth & Sessions
+export const registerUser = (input: RegisterInput) =>
+  requestJson<AuthPayload>('/auth/register', { method: 'POST', body: input });
+
+export const loginUser = (input: LoginInput) =>
+  requestJson<AuthPayload>('/auth/login', { method: 'POST', body: input });
+
+export const logoutUser = () =>
+  requestJson<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' });
+
+export const fetchMe = (signal?: AbortSignal) =>
+  requestJson<AuthPayload>('/auth/me', signal ? { signal } : undefined);
+
+export const fetchSessions = () =>
+  requestJson<{ items: readonly SessionSummary[] }>('/auth/sessions');
+
+export const revokeSessionById = (sessionId: string) =>
+  requestJson<{ revoked: boolean; wasCurrent: boolean }>(`/auth/sessions/${sessionId}`, {
+    method: 'DELETE',
+  });
+
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  requestJson<{ changed: boolean }>('/auth/change-password', {
+    method: 'POST',
+    body: { currentPassword, newPassword },
+  });
+
+export const requestPasswordReset = (email: string) =>
+  requestJson<{
+    message: string;
+    deliveryMode: 'email_configured' | 'dev_unconfigured';
+    devResetToken?: string;
+  }>('/auth/password-reset/request', { method: 'POST', body: { email } });
+
+export const confirmPasswordReset = (token: string, newPassword: string) =>
+  requestJson<{ reset: boolean; message: string }>('/auth/password-reset/confirm', {
+    method: 'POST',
+    body: { token, newPassword },
+  });
+
+// Brands & Team Members
+export const fetchBrands = () => requestJson<{ items: readonly BrandProfile[] }>('/brands');
+
+export const createBrand = (input: CreateBrandInput) =>
+  requestJson<BrandProfile>('/brands', { method: 'POST', body: input });
+
+export const updateBrand = (brandId: string, input: UpdateBrandInput) =>
+  requestJson<BrandProfile>(`/brands/${brandId}`, { method: 'PATCH', body: input });
+
+export const fetchBrandMembers = (brandId: string) =>
+  requestJson<{ items: readonly BrandMemberSummary[] }>(`/brands/${brandId}/members`);
+
+export const addBrandMember = (brandId: string, email: string) =>
+  requestJson<BrandMemberSummary>(`/brands/${brandId}/members`, {
+    method: 'POST',
+    body: { email },
+  });
+
+export const removeBrandMember = (brandId: string, userId: string) =>
+  requestJson<{ removed: boolean }>(`/brands/${brandId}/members/${userId}`, { method: 'DELETE' });
+
+// Campaigns
+export const fetchCampaigns = (
+  brandId: string,
+  options?: { readonly includeArchived?: boolean; readonly status?: CampaignStatus },
+) => {
+  const params = new URLSearchParams();
+  if (options?.includeArchived) params.set('includeArchived', 'true');
+  if (options?.status) params.set('status', options.status);
+  const qs = params.toString();
+  return requestJson<{ items: readonly CampaignSummary[] }>(
+    `/brands/${brandId}/campaigns${qs ? `?${qs}` : ''}`,
+  );
+};
+
+export const createCampaign = (brandId: string, input: CreateCampaignInput) =>
+  requestJson<CampaignSummary>(`/brands/${brandId}/campaigns`, { method: 'POST', body: input });
+
+export const updateCampaign = (brandId: string, campaignId: string, input: UpdateCampaignInput) =>
+  requestJson<CampaignSummary>(`/brands/${brandId}/campaigns/${campaignId}`, {
+    method: 'PATCH',
+    body: input,
+  });
+
+export const archiveCampaign = (brandId: string, campaignId: string) =>
+  requestJson<CampaignSummary>(`/brands/${brandId}/campaigns/${campaignId}/archive`, {
+    method: 'POST',
+  });
+
+// Creators & Social Accounts
+export const fetchMyCreatorProfile = () => requestJson<CreatorPrivateProfile>('/creators/me');
+
+export const saveMyCreatorProfile = (input: UpsertCreatorProfileInput) =>
+  requestJson<CreatorPrivateProfile>('/creators/me', { method: 'PUT', body: input });
+
+export const saveMySocialAccount = (input: UpsertSocialAccountInput) =>
+  requestJson<SocialAccountSummary>('/creators/me/social-accounts', { method: 'PUT', body: input });
+
+export const deleteMySocialAccount = (accountId: string) =>
+  requestJson<{ removed: boolean }>(`/creators/me/social-accounts/${accountId}`, {
+    method: 'DELETE',
+  });
+
+export const fetchCreatorPublicPreview = (creatorId: string) =>
+  requestJson<CreatorPublicProfile>(`/creators/${creatorId}?view=public`);

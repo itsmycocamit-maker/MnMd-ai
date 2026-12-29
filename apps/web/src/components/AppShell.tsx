@@ -1,5 +1,7 @@
 import type { SupportedLocale } from '@influence-ai/shared';
+import { LogIn, LogOut, UserCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useAuth } from '../lib/auth';
 import { COPY } from '../lib/i18n';
 import { NAV_ITEMS, type RouteKey } from '../lib/routes';
 import { StatusIndicator, type HonestStatusKind } from './StatusIndicator';
@@ -22,6 +24,8 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const t = COPY[locale];
+  const { user, logout } = useAuth();
+  const sidebarItems = NAV_ITEMS.filter((item) => item.sidebarVisible);
   const mobileItems = NAV_ITEMS.filter((item) => item.mobilePrimary);
 
   return (
@@ -37,7 +41,7 @@ export function AppShell({
         </div>
 
         <nav className="flex-1 space-y-1 p-3" aria-label="Primary navigation">
-          {NAV_ITEMS.map((item) => {
+          {sidebarItems.map((item) => {
             const Icon = item.icon;
             const active = activeRoute === item.key;
             return (
@@ -62,8 +66,54 @@ export function AppShell({
           })}
         </nav>
 
-        <div className="border-t border-[var(--border)] p-4 text-xs text-[var(--ink-tertiary)]">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 border-t border-[var(--border)] p-4 text-xs">
+          {user ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--canvas)] p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('account');
+                }}
+                className="flex min-w-0 items-center gap-2 text-left"
+              >
+                <UserCircle className="h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-[var(--ink)]">{user.displayName}</div>
+                  <div className="truncate text-[10px] uppercase tracking-wider text-[var(--ink-tertiary)]">
+                    {user.role.replace('_', ' ')}
+                  </div>
+                </div>
+              </button>
+              <button
+                id="btn-sidebar-logout"
+                type="button"
+                onClick={() => {
+                  void logout().then(() => {
+                    onNavigate('auth');
+                  });
+                }}
+                title={t.signOut}
+                aria-label={t.signOut}
+                className="rounded-lg p-1.5 text-[var(--ink-tertiary)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <button
+              id="btn-sidebar-signin"
+              type="button"
+              onClick={() => {
+                onNavigate('auth');
+              }}
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[var(--ink)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent)]"
+            >
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.signIn}</span>
+            </button>
+          )}
+
+          <div className="flex items-center justify-between text-[var(--ink-tertiary)]">
             <span>API Status</span>
             <button
               type="button"
@@ -75,9 +125,6 @@ export function AppShell({
               <StatusIndicator status={healthStatus} />
             </button>
           </div>
-          <p className="mt-2.5 leading-relaxed">
-            Foundation build. Zero live spend, zero external AI charges.
-          </p>
         </div>
       </aside>
 
@@ -90,7 +137,7 @@ export function AppShell({
           </div>
 
           <div className="hidden items-center gap-2 text-xs text-[var(--ink-tertiary)] lg:flex">
-            <span className="font-mono-tabular">v0.1.0</span>
+            <span className="font-mono-tabular">v0.2.0</span>
             <span>·</span>
             <span>Default currency: ₹ INR</span>
           </div>
@@ -105,17 +152,30 @@ export function AppShell({
             >
               {locale === 'en-IN' ? 'EN / Hinglish' : 'Hinglish / EN'}
             </button>
-            <button
-              id="btn-header-health"
-              type="button"
-              onClick={() => {
-                onNavigate('health');
-              }}
-              className="lg:hidden"
-              aria-label="Open system health"
-            >
-              <StatusIndicator status={healthStatus} />
-            </button>
+            {user ? (
+              <button
+                id="btn-header-account"
+                type="button"
+                onClick={() => {
+                  onNavigate('account');
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] lg:hidden"
+              >
+                <UserCircle className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                <span className="max-w-[80px] truncate">{user.displayName}</span>
+              </button>
+            ) : (
+              <button
+                id="btn-header-signin"
+                type="button"
+                onClick={() => {
+                  onNavigate('auth');
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ink)] px-2.5 text-xs font-semibold text-white lg:hidden"
+              >
+                <span>{t.signIn}</span>
+              </button>
+            )}
           </div>
         </header>
 

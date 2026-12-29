@@ -124,6 +124,9 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull(),
+    csrfTokenHash: text('csrf_token_hash'),
+    userAgent: text('user_agent'),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -131,6 +134,24 @@ export const sessions = pgTable(
   (table) => [
     uniqueIndex('sessions_token_hash_unique_idx').on(table.tokenHash),
     index('sessions_user_id_idx').on(table.userId),
+  ],
+);
+
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('password_reset_tokens_hash_idx').on(table.tokenHash),
+    index('password_reset_tokens_user_idx').on(table.userId),
   ],
 );
 
@@ -167,6 +188,9 @@ export const brands = pgTable(
     category: text('category').notNull(),
     websiteUrl: text('website_url'),
     description: text('description'),
+    location: text('location'),
+    contactEmail: text('contact_email'),
+    contactPhone: text('contact_phone'),
     countryCode: text('country_code').notNull().default('IN'),
     defaultCurrency: text('default_currency').notNull().default('INR'),
     provenance: dataProvenanceEnum('provenance').notNull().default('self_reported'),
@@ -206,12 +230,17 @@ export const campaigns = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
     title: text('title').notNull(),
+    description: text('description'),
     objective: text('objective').notNull(),
+    targetAudience: text('target_audience'),
+    creatorNiches: jsonb('creator_niches').$type<string[]>().notNull().default([]),
     status: campaignStatusEnum('status').notNull().default('draft'),
     budgetPaise: bigint('budget_paise', { mode: 'number' }).notNull().default(0),
     currency: text('currency').notNull().default('INR'),
     targetPlatforms: jsonb('target_platforms').$type<string[]>().notNull().default([]),
     targetStates: jsonb('target_states').$type<string[]>().notNull().default([]),
+    startDate: text('start_date'),
+    endDate: text('end_date'),
     requiresHumanApproval: boolean('requires_human_approval').notNull().default(true),
     provenance: dataProvenanceEnum('provenance').notNull().default('self_reported'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -237,11 +266,18 @@ export const creatorProfiles = pgTable(
     handle: text('handle').notNull(),
     displayName: text('display_name').notNull(),
     niches: jsonb('niches').$type<string[]>().notNull().default([]),
+    contentCategories: jsonb('content_categories').$type<string[]>().notNull().default([]),
     primaryLanguage: text('primary_language').notNull().default('English'),
     city: text('city'),
     bio: text('bio'),
+    audienceSizeSelfReported: integer('audience_size_self_reported'),
+    audienceRegionSelfReported: text('audience_region_self_reported'),
+    audienceProvenance: dataProvenanceEnum('audience_provenance')
+      .notNull()
+      .default('self_reported'),
     // Private creator fields — NEVER returned in cross-user public projections.
     contactEmail: text('contact_email'),
+    contactPhone: text('contact_phone'),
     baseRatePaise: bigint('base_rate_paise', { mode: 'number' }),
     totalVerifiedEarningsPaise: bigint('total_verified_earnings_paise', { mode: 'number' })
       .notNull()

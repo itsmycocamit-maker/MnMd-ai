@@ -78,3 +78,11 @@ export function paiseToRupees(amountPaise: number): number {
   }
   return amountPaise / 100;
 }
+
+export function formatRupeesInput(amountPaise: number | null | undefined): string {
+  if (amountPaise === null || amountPaise === undefined) {
+    return '';
+  }
+  const rupees = paiseToRupees(amountPaise);
+  return amountPaise % 100 === 0 ? String(rupees) : rupees.toFixed(2);
+}

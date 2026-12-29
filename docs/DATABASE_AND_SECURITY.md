@@ -1,37 +1,37 @@
 # Database & Security Design
 
-## PostgreSQL Schema & Ownership Boundaries
+## PostgreSQL Schema & Migrations
 
-All tables live in `apps/api/src/db/schema.ts` with generated Drizzle SQL migrations under `apps/api/drizzle/`.
+Migrations live under `apps/api/drizzle/` (history preserved):
 
-| Domain              | Tables                                                         | Ownership / Access Boundary                                                                                                                             |
-| ------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity & Audit    | `users`, `sessions`, `audit_logs`                              | Only SHA-256 session token hashes are stored. Passwords use OWASP-strength `scrypt`.                                                                    |
-| Module A (Brands)   | `brands`, `brand_members`, `campaigns`                         | Scoped strictly by `owner_user_id` or membership in `brand_members`. Admin allowed via RBAC.                                                            |
-| Module B (Creators) | `creator_profiles`, `social_accounts`, `campaign_applications` | Private fields (`contact_email`, `base_rate_paise`, `total_verified_earnings_paise`) are stripped from cross-user reads via `toPublicCreatorProfile()`. |
-| Module C (AI Agent) | `ai_agent_runs`, `ai_tool_invocations`, `approval_requests`    | Scoped to `workspace_id`. Consequential actions stay `pending` until human review.                                                                      |
-| Module D (Studio)   | `virtual_personas`                                             | Scoped to owning `brand_id`; stores mandatory `licensing_terms` and `ai_disclosure_text`.                                                               |
-| Module E (Admin)    | `subscriptions`, `audit_logs`                                  | Admin routes guarded by `requirePermission('admin:read_overview')`.                                                                                     |
+- `0000_windy_wither.sql` — Initial 14 tables (`users`, `sessions`, `audit_logs`, `brands`, `brand_members`, `campaigns`, `creator_profiles`, `social_accounts`, `campaign_applications`, `ai_agent_runs`, `ai_tool_invocations`, `approval_requests`, `virtual_personas`, `subscriptions`).
+- `0001_melodic_calypso.sql` — Phase 1 additive migration:
+  - Added `password_reset_tokens` table (SHA-256 `token_hash`, expiry, single-use `used_at`).
+  - Extended `sessions` with `csrf_token_hash`, `user_agent`, `last_seen_at`.
+  - Extended `brands` with `location`, `contact_email`, `contact_phone`.
+  - Extended `campaigns` with `description`, `target_audience`, `creator_niches`, `start_date`, `end_date`.
+  - Extended `creator_profiles` with `content_categories`, `audience_size_self_reported`, `audience_region_self_reported`, `audience_provenance`, `contact_phone`.
 
-## Authentication & Password Security Review
+## Password Hashing Review (`apps/api/src/lib/password.ts`)
 
-- **Compatibility choice**: Node.js 22 built-in `crypto.scrypt` (`N=131072, r=8, p=1`, ~128 MiB RAM, 16-byte CSPRNG salt, 64-byte derived key, `timingSafeEqual`).
-- **Why this approach**: Zero native C++ build issues across Linux/Windows/Docker, aligned with OWASP Password Storage Cheat Sheet, and **never weakened** for free-tier compute limits. Note: deployment hosts must provide enough memory headroom (~256 MB+ RAM per container) for `N=131072` hashing.
-- **Session model**: Opaque 256-bit CSPRNG tokens passed via `HttpOnly` cookie or `Bearer` header; database stores **only SHA-256 hash** (`sessions.token_hash`). Default resolver is **fail-closed** (`session_unconfigured`) until login/registration endpoints are built in Phase 1.
-- **Future option**: Evaluate Argon2id or managed OAuth / Better Auth in Phase 1 once hosting runtime RAM/CPU limits are finalized.
+- Uses Node 22 built-in `crypto.scrypt` (`N=131072, r=8, p=1`, ~128 MiB RAM per concurrent hash, 16-byte CSPRNG salt, 64-byte key, NFKC normalization, `timingSafeEqual`).
+- **Verdict**: Strong OWASP-aligned memory-hard KDF with zero native compilation risk. Never weakened for free-tier compute limits.
+- **Resource requirement**: Production hosts should provide **≥ 512 MB RAM** so concurrent signups/logins do not OOM. On login for unknown emails, a dummy `scrypt` verification runs to normalize response timing.
 
-## Backend Security Controls Implemented
+## Session, CSRF, Reset & Rate Limit Security
 
-1. **Strict Zod validation (`.strict()`)**: Rejects unknown fields such as spoofed `ownerUserId`.
-2. **Request ID propagation**: Validates safe characters on `X-Request-ID` or generates a UUID.
-3. **Structured logging with redaction**: Masks `password`, `token`, `authorization`, `cookie`, `apiKey`, `databaseUrl`, and `email` before emitting JSON logs.
-4. **Security headers**: `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security`, `Permissions-Policy`, `Cache-Control: no-store`.
-5. **CORS allowlist**: Explicit origin matching; wildcard `*` rejected at startup in `production`.
-6. **Safe errors**: Global `onError` returns standardized JSON without stack traces or raw SQL errors.
-7. **Automated isolation tests**: `apps/api/test/security-ownership.test.ts` proves unauthenticated rejection, Brand A/B cross-tenant denial, Creator private field redaction, and non-admin denial.
+- **Sessions**: 256-bit CSPRNG opaque token in `HttpOnly`, `SameSite=Lax` cookie (`Secure` automatically enabled in `production`). Only SHA-256 `token_hash` is persisted in PostgreSQL.
+- **CSRF**: Synchronizer-token pattern (`X-CSRF-Token` SHA-256 checked against `sessions.csrf_token_hash` with `timingSafeEqual`) plus `Origin` allowlist check on cookie-authenticated mutations. Bearer clients are exempt.
+- **Password Reset**: Single-use 256-bit opaque tokens stored as SHA-256 hashes (30 min TTL). Reset confirms inside a transaction, updating password hash and **revoking all active sessions**. No email provider is configured yet, so non-production environments explicitly return `deliveryMode: "dev_unconfigured"` and a preview token; **production never returns the token**, and tokens are **never logged** (also masked by logger `REDACTED_KEYS`).
+- **Rate Limiting**: Bounded in-memory fixed-window limiter returning `429 RATE_LIMITED` + `Retry-After` on auth & reset routes. Swap to Redis or a shared DB table before scaling to multiple API replicas.
+- **Audit Logging**: Records `auth.register`, `auth.login_succeeded`, `auth.login_failed`, `auth.logout`, `auth.session_revoked`, `auth.password_changed`, `auth.password_reset_requested`, `auth.password_reset_confirmed`, `brand.created`, `brand.updated`, `brand.member_added`, `brand.member_removed`, `campaign.created`, `campaign.updated`, `campaign.archived`, `creator.created`, `creator.updated`, `creator.social_account_saved`, `creator.social_account_removed`.
 
-## Important Gaps Remaining (Phase 1)
+## Ownership Boundaries & Creator Privacy
 
-- Password registration, login, logout, email verification, password reset, and CSRF token checks for cookie-mutating endpoints.
-- Rate limiting (per IP/user) on auth and API endpoints.
-- PostgreSQL Row-Level Security (RLS) defense-in-depth policies as a second layer beneath backend checks.
+- Every brand/campaign/member route verifies session auth + `assertBrandAccess` or `assertBrandOwner` + campaign `brandId` match.
+- `toPublicCreatorProfile()` strips `contactEmail`, `contactPhone`, `baseRatePaise`, `totalVerifiedEarningsPaise`, and `ownerUserId` on all discovery list and cross-user reads (and `?view=public` owner previews).
+- Social accounts added by creators are forced server-side to `followerProvenance: 'self_reported'` and `isAuthorizedOAuth: false`.
+
+## PostgreSQL Row-Level Security (RLS) Evaluation
+
+Evaluated as defense-in-depth for Phase 1. **Decision: deferred cleanly** until Phase 2+ because safe RLS requires transaction-per-request connection checkout, `SET LOCAL app.user_id` plumbing, a dedicated non-superuser DB role, and bypass paths for unauthenticated login/signup/reset and admin oversight. Shipping partial RLS risks false confidence; instead, strict backend ownership guards plus live PostgreSQL cross-tenant tests enforce isolation today.

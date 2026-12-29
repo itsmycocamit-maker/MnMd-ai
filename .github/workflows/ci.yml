@@ -15,9 +15,26 @@ concurrency:
 
 jobs:
   verify:
-    name: Format, Lint, Typecheck, Test & Build
+    name: Format, Lint, Typecheck, Tests (with PG16), Build & E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: influence_ai
+          POSTGRES_USER: influence
+          POSTGRES_PASSWORD: ci_ephemeral_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://influence:ci_ephemeral_password@127.0.0.1:5432/influence_ai
+      TEST_DATABASE_URL: postgresql://influence:ci_ephemeral_password@127.0.0.1:5432/influence_ai
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -48,60 +65,20 @@ jobs:
       - name: Build packages and apps
         run: pnpm build
 
-      - name: Run unit and security isolation tests
+      - name: Apply Drizzle migrations to PostgreSQL 16
+        run: pnpm db:migrate
+
+      - name: Run unit, security, and live PostgreSQL integration tests
         run: pnpm test:unit
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run Playwright smoke tests
+      - name: Run Playwright desktop and Android E2E tests
         env:
           CI: 'true'
           NODE_ENV: test
           API_HOST: 127.0.0.1
           API_PORT: 3001
+          RATE_LIMIT_AUTH_MAX: '50'
         run: pnpm test:e2e
-
-  migrations:
-    name: Verify PostgreSQL Drizzle Migrations
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: influence_ai
-          POSTGRES_USER: influence
-          POSTGRES_PASSWORD: ci_ephemeral_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.21.0
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build shared package
-        run: pnpm --filter @influence-ai/shared build
-
-      - name: Apply Drizzle migrations to PostgreSQL 16
-        env:
-          DATABASE_URL: postgresql://influence:ci_ephemeral_password@127.0.0.1:5432/influence_ai
-        run: pnpm db:migrate

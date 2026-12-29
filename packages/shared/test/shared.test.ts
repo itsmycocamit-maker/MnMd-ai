@@ -8,7 +8,9 @@ import {
   createProvenancedValue,
   formatINRCompactFromPaise,
   formatINRFromPaise,
+  formatRupeesInput,
   hasPermission,
+  registerSchema,
   requiresHumanApproval,
   rupeesToPaise,
   type AIProviderAdapter,
@@ -21,6 +23,9 @@ describe('INR currency utilities', () => {
     expect(formatINRFromPaise(0)).toBe('₹0');
     expect(formatINRFromPaise(150_000)).toBe('₹1,500');
     expect(formatINRFromPaise(12_345_678)).toBe('₹1,23,456.78');
+    expect(formatRupeesInput(150_000)).toBe('1500');
+    expect(formatRupeesInput(150_050)).toBe('1500.50');
+    expect(formatRupeesInput(null)).toBe('');
   });
 
   it('formats compact lakh and crore amounts', () => {
@@ -56,7 +61,36 @@ describe('provenance and strict Zod schemas', () => {
     expect(tagged.value).toBe(1200);
   });
 
-  it('rejects unknown ownership injection fields via strict schemas', () => {
+  it('enforces strong self-signup roles and password policy', () => {
+    expect(
+      registerSchema.safeParse({
+        email: 'admin@example.com',
+        password: 'StrongPassword123',
+        displayName: 'Hack Attempt',
+        role: 'admin',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      registerSchema.safeParse({
+        email: 'user@example.com',
+        password: 'weak',
+        displayName: 'Weak Pass',
+        role: 'brand_owner',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      registerSchema.safeParse({
+        email: 'founder@brand.in',
+        password: 'StrongPassword123',
+        displayName: 'Brand Founder',
+        role: 'brand_owner',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects unknown ownership injection fields and invalid campaign dates/budgets', () => {
     expect(
       createBrandSchema.safeParse({
         name: 'Chai Craft Co',
@@ -71,6 +105,19 @@ describe('provenance and strict Zod schemas', () => {
         objective: 'Increase D2C conversions across metro cities',
         budgetPaise: 10_000_000,
         targetPlatforms: ['instagram'],
+        startDate: '2026-10-15',
+        endDate: '2026-10-01',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createCampaignSchema.safeParse({
+        title: 'Festive Launch',
+        objective: 'Increase D2C conversions across metro cities',
+        budgetPaise: 10_000_000,
+        targetPlatforms: ['instagram'],
+        startDate: '2026-10-01',
+        endDate: '2026-10-15',
       }).success,
     ).toBe(true);
   });

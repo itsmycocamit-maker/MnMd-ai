@@ -9,15 +9,22 @@ import {
   unconfiguredRepository,
   type AppRepository,
 } from './db/repositories.js';
+import { createDbSessionResolver } from './db/session-resolver.js';
+import {
+  unconfiguredEmailDeliveryAdapter,
+  type PasswordResetDeliveryAdapter,
+} from './lib/email.js';
 import { AppError, jsonError } from './lib/errors.js';
 import { createLogger, type Logger } from './lib/logger.js';
 import { failClosedSessionResolver, type SessionResolver } from './lib/session.js';
 import { attachSession } from './middleware/auth.js';
+import { csrfProtection } from './middleware/csrf.js';
 import { requestLoggerMiddleware } from './middleware/logger.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
 import { apiSecurityHeaders } from './middleware/security.js';
 import { createAdminRoutes } from './routes/admin.js';
 import { createAIRoutes } from './routes/ai.js';
+import { createAuthRoutes } from './routes/auth.js';
 import { createBrandRoutes } from './routes/brands.js';
 import { createCreatorRoutes } from './routes/creators.js';
 import { createHealthRoutes } from './routes/health.js';
@@ -30,6 +37,7 @@ export interface AppDependencies {
   readonly repository?: AppRepository;
   readonly sessionResolver?: SessionResolver;
   readonly aiRuntime?: AIRuntime;
+  readonly emailDelivery?: PasswordResetDeliveryAdapter;
 }
 
 export interface CreatedApp {
@@ -45,8 +53,11 @@ export function createApp(deps: AppDependencies): CreatedApp {
   const repository =
     deps.repository ??
     (database.db ? createDrizzleRepository(database.db) : unconfiguredRepository);
-  const sessionResolver = deps.sessionResolver ?? failClosedSessionResolver;
+  const sessionResolver =
+    deps.sessionResolver ??
+    (database.db ? createDbSessionResolver(database.db) : failClosedSessionResolver);
   const aiRuntime = deps.aiRuntime ?? createAIRuntime(config.aiProviderMode);
+  const emailDelivery = deps.emailDelivery ?? unconfiguredEmailDeliveryAdapter;
   const startedAtMs = Date.now();
 
   const app = new Hono();
@@ -61,7 +72,7 @@ export function createApp(deps: AppDependencies): CreatedApp {
         return config.corsOrigins.includes(origin) ? origin : null;
       },
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Request-ID', 'X-CSRF-Token'],
       exposeHeaders: ['X-Request-ID'],
       credentials: true,
       maxAge: 600,
@@ -69,10 +80,10 @@ export function createApp(deps: AppDependencies): CreatedApp {
   );
   app.use('*', requestLoggerMiddleware(logger));
   app.use('*', attachSession(sessionResolver, config.sessionCookieName));
+  app.use('*', csrfProtection(config.corsOrigins));
 
-  // Global safe error handler — never leaks stack traces or raw SQL errors to clients.
   app.onError((err, c) => {
-    const requestId = (c.get('requestId') as string | undefined) ?? 'unknown';
+    const requestId = c.get('requestId');
     if (err instanceof AppError) {
       return jsonError(c, err.code, err.message, err.status, err.details);
     }
@@ -89,6 +100,7 @@ export function createApp(deps: AppDependencies): CreatedApp {
   const v1 = new Hono();
   v1.route('/health', createHealthRoutes(config, database, aiRuntime, startedAtMs));
   v1.route('/meta', createMetaRoutes(aiRuntime, sessionResolver));
+  v1.route('/auth', createAuthRoutes(config, repository, emailDelivery, logger));
   v1.route('/brands', createBrandRoutes(repository));
   v1.route('/creators', createCreatorRoutes(repository));
   v1.route('/ai', createAIRoutes(aiRuntime, repository));

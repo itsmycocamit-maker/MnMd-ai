@@ -35,5 +35,8 @@ Every metric or profile field uses an explicit provenance level:
 ## Modular Boundaries
 
 - `apps/web` never imports `apps/api` or database code; it communicates only over `/api/v1` using types exported by `@influence-ai/shared`.
-- `apps/api` enforces Zod validation, session resolution, RBAC permissions, and tenant ownership inside backend route handlers — never relying on frontend hiding.
+- `apps/api` enforces Zod validation, session resolution, CSRF verification on cookie mutations, auth rate limiting, RBAC permissions, and tenant ownership inside backend route handlers — never relying on frontend hiding.
+- Transactional email delivery is abstracted behind `PasswordResetDeliveryAdapter` (`unconfiguredEmailDeliveryAdapter` currently active; never claims emails were sent).
 - Future Android APK packaging can wrap `apps/web/dist` with Capacitor while pointing `VITE_API_BASE_URL` at the deployed HTTPS API origin.
+
+See [docs/API.md](API.md) for the complete `/api/v1` endpoint list.

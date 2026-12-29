@@ -46,21 +46,21 @@ export function OverviewPage({
           <button
             type="button"
             onClick={() => {
-              onNavigate('health');
+              onNavigate('auth');
             }}
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--ink)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--accent)]"
           >
-            <span>Inspect System Health</span>
+            <span>Sign in / Register</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => {
-              onNavigate('agents');
+              onNavigate('health');
             }}
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
           >
-            <span>View 7 AI Agent Specs</span>
+            <span>Inspect System Health</span>
           </button>
         </div>
       </section>
