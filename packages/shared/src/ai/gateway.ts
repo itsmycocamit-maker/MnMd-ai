@@ -22,13 +22,20 @@ export interface AIProviderAdapter {
   readonly providerId: string;
   readonly mode: 'mock' | 'disabled' | 'live';
   readonly isExternal: boolean;
+  /** Allows confidential_business context ONLY after explicit provider privacy/ZDR review. */
   readonly privacyApprovedForConfidential: boolean;
+  /**
+   * Separate explicit gate for personal_data (emails, phones, IDs).
+   * AI_PRIVACY_APPROVED alone NEVER enables personal_data egress.
+   */
+  readonly privacyApprovedForPersonalData?: boolean;
   generate(request: AIGatewayRequest): Promise<AIGatewayResponse>;
 }
 
 /**
- * Blocks confidential business data and personal data from leaving the platform
- * to any external AI provider unless explicitly approved after privacy review.
+ * Blocks confidential business data unless explicitly approved AND ALWAYS blocks
+ * personal_data from leaving to external AI providers unless an adapter separately
+ * carries privacyApprovedForPersonalData === true.
  */
 export function isSensitivityAllowedForAdapter(
   sensitivity: DataSensitivity,
@@ -37,14 +44,17 @@ export function isSensitivityAllowedForAdapter(
   if (!adapter.isExternal) {
     return true;
   }
-  if (sensitivity === 'confidential_business' || sensitivity === 'personal_data') {
+  if (sensitivity === 'personal_data') {
+    return adapter.privacyApprovedForPersonalData === true;
+  }
+  if (sensitivity === 'confidential_business') {
     return adapter.privacyApprovedForConfidential;
   }
   return true;
 }
 
 /**
- * Deterministic, offline mock adapter used during the foundation phase.
+ * Deterministic, offline mock adapter used when no live AI provider key is configured.
  * Makes zero external network calls, incurs zero cost, and clearly labels
  * every response as simulated demo output.
  */
@@ -53,6 +63,7 @@ export class MockAIAdapter implements AIProviderAdapter {
   readonly mode = 'mock' as const;
   readonly isExternal = false;
   readonly privacyApprovedForConfidential = false;
+  readonly privacyApprovedForPersonalData = false;
 
   generate(request: AIGatewayRequest): Promise<AIGatewayResponse> {
     const truncated = request.prompt.trim().slice(0, 140);
@@ -88,7 +99,7 @@ export function createAIGateway(adapter: AIProviderAdapter): AIGateway {
       }
       if (!isSensitivityAllowedForAdapter(request.sensitivity, adapter)) {
         throw new Error(
-          `PRIVACY_BLOCKED: Data classified as "${request.sensitivity}" cannot be sent to external provider "${adapter.providerId}" without privacy approval.`,
+          `PRIVACY_BLOCKED: Data classified as "${request.sensitivity}" cannot be sent to external provider "${adapter.providerId}" without explicit approval.`,
         );
       }
       return adapter.generate(request);

@@ -6,6 +6,8 @@ export interface OpenAICompatibleOptions {
   readonly apiKey: string;
   readonly model: string;
   readonly privacyApprovedForConfidential: boolean;
+  readonly privacyApprovedForPersonalData?: boolean;
+  readonly maxCompletionTokens?: number;
   readonly timeoutMs?: number;
   readonly fetchFn?: typeof fetch;
 }
@@ -15,15 +17,21 @@ interface ChatCompletionsBody {
     readonly message?: {
       readonly content?: string;
     };
+    readonly finish_reason?: string;
   }[];
   readonly model?: string;
 }
 
 /**
- * Provider-independent REST adapter supporting GroqCloud, OpenRouter,
- * Cloudflare Workers AI, Ollama, or any OpenAI-compatible /chat/completions endpoint.
+ * Provider-independent REST adapter supporting GroqCloud (`openai/gpt-oss-120b`),
+ * OpenRouter, Cloudflare Workers AI, Ollama, or any OpenAI-compatible /chat/completions API.
  *
- * Security: API key stays strictly server-side in Authorization header and is never logged or returned.
+ * Groq GPT-OSS compatibility (verified Dec 2026):
+ * - Uses `max_completion_tokens` (4096 default) so reasoning + JSON never truncate mid-object.
+ * - Sets `reasoning_effort: "low"` and `include_reasoning: false` for Groq GPT-OSS models
+ *   (valid values: low | medium | high; "none" returns HTTP 400).
+ * - Uses `response_format: { type: "json_object" }` paired with strict Zod validation.
+ * - API key stays strictly server-side in Authorization header and is never logged or echoed.
  */
 export class OpenAICompatibleAdapter implements AIProviderAdapter {
   readonly providerId: string;
@@ -31,9 +39,11 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
   readonly mode = 'live' as const;
   readonly isExternal = true;
   readonly privacyApprovedForConfidential: boolean;
+  readonly privacyApprovedForPersonalData: boolean;
 
   private readonly baseUrl: string;
   private readonly apiKey: string;
+  private readonly maxCompletionTokens: number;
   private readonly timeoutMs: number;
   private readonly fetchFn: typeof fetch;
 
@@ -43,7 +53,9 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
     this.apiKey = options.apiKey;
     this.modelId = options.model;
     this.privacyApprovedForConfidential = options.privacyApprovedForConfidential;
-    this.timeoutMs = options.timeoutMs ?? 25_000;
+    this.privacyApprovedForPersonalData = options.privacyApprovedForPersonalData ?? false;
+    this.maxCompletionTokens = options.maxCompletionTokens ?? 4096;
+    this.timeoutMs = options.timeoutMs ?? 30_000;
     this.fetchFn = options.fetchFn ?? fetch;
   }
 
@@ -53,6 +65,32 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
       controller.abort();
     }, this.timeoutMs);
 
+    const isGroqGptOss =
+      this.providerId === 'groq' && this.modelId.toLowerCase().startsWith('openai/gpt-oss-');
+
+    const payload: Record<string, unknown> = {
+      model: this.modelId,
+      temperature: 0.35,
+      max_completion_tokens: this.maxCompletionTokens,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are INFLUENCE AI, an India-first influencer marketing strategist. Always respond with valid JSON matching the requested schema. Never fabricate creator follower counts, engagement rates, or guaranteed ROI. Use INR integer paise for all monetary values.',
+        },
+        {
+          role: 'user',
+          content: request.prompt,
+        },
+      ],
+    };
+
+    if (isGroqGptOss) {
+      payload.reasoning_effort = 'low';
+      payload.include_reasoning = false;
+    }
+
     try {
       const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -61,25 +99,18 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify({
-          model: this.modelId,
-          temperature: 0.35,
-          max_tokens: 1800,
-          response_format: { type: 'json_object' },
-          messages: [
-            {
-              role: 'system',
-              content:
-                'You are INFLUENCE AI, an India-first influencer marketing strategist. Always respond with valid JSON matching the requested schema. Never fabricate creator follower counts, engagement rates, or guaranteed ROI. Use INR integer paise for all monetary values.',
-            },
-            {
-              role: 'user',
-              content: request.prompt,
-            },
-          ],
-        }),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
+
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('retry-after');
+        const waitHint =
+          retryAfter && /^\d+$/.test(retryAfter) ? ` Retry after ${retryAfter}s.` : '';
+        throw new Error(
+          `AI_PROVIDER_RATE_LIMITED: Provider "${this.providerId}" rate limit reached (HTTP 429).${waitHint}`,
+        );
+      }
 
       if (!response.ok) {
         throw new Error(
@@ -87,8 +118,23 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
         );
       }
 
-      const data = (await response.json()) as ChatCompletionsBody;
-      const content = data.choices?.[0]?.message?.content?.trim();
+      let data: ChatCompletionsBody;
+      try {
+        data = (await response.json()) as ChatCompletionsBody;
+      } catch {
+        throw new Error(
+          `AI_PROVIDER_MALFORMED: Provider "${this.providerId}" returned non-JSON HTTP body.`,
+        );
+      }
+
+      const choice = data.choices?.[0];
+      if (choice?.finish_reason === 'length') {
+        throw new Error(
+          `AI_PROVIDER_TRUNCATED: Provider "${this.providerId}" truncated completion at token limit.`,
+        );
+      }
+
+      const content = choice?.message?.content?.trim();
       if (!content) {
         throw new Error(
           `AI_PROVIDER_ERROR: Provider "${this.providerId}" returned an empty completion.`,

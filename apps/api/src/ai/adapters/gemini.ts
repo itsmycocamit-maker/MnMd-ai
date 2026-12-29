@@ -31,6 +31,7 @@ export class GeminiRestAdapter implements AIProviderAdapter {
   readonly mode = 'live' as const;
   readonly isExternal = true;
   readonly privacyApprovedForConfidential: boolean;
+  readonly privacyApprovedForPersonalData = false;
 
   private readonly apiKey: string;
   private readonly timeoutMs: number;

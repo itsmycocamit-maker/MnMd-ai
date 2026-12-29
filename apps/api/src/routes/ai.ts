@@ -43,6 +43,7 @@ export function createAIRoutes(
       configuredMode: aiRuntime.status.configuredMode,
       externalCallsEnabled: aiRuntime.status.externalCallsEnabled,
       privacyApprovedForConfidential: aiRuntime.status.privacyApprovedForConfidential,
+      privacyApprovedForPersonalData: false,
       missingCredentialReason: aiRuntime.status.missingCredentialReason,
       provenance: aiRuntime.status.activeMode === 'live' ? ('live' as const) : ('demo' as const),
       humanApprovalRequiredActions: CONSEQUENTIAL_ACTION_TYPES,
@@ -186,6 +187,12 @@ export function createAIRoutes(
         const msg = err instanceof Error ? err.message : 'AI execution failed.';
         if (msg.startsWith('PRIVACY_BLOCKED')) {
           throw new AppError('PRIVACY_BLOCKED', msg, 403);
+        }
+        if (msg.startsWith('AI_PROVIDER_RATE_LIMITED')) {
+          throw new AppError('RATE_LIMITED', msg, 429);
+        }
+        if (msg.startsWith('AI_PROVIDER_TIMEOUT')) {
+          throw new AppError('SERVICE_UNAVAILABLE', msg, 504);
         }
         if (msg.startsWith('AI_DISABLED')) {
           throw serviceUnavailable(msg);

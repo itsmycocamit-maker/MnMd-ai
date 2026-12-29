@@ -315,7 +315,7 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
             }
             labelOverride={
               catalog?.gatewayMode === 'live'
-                ? `Live: ${catalog.providerId}`
+                ? `Live: ${catalog.providerId}${catalog.modelId ? ` (${catalog.modelId})` : ''}`
                 : catalog
                   ? 'Demo / Mock adapter'
                   : undefined
@@ -323,7 +323,14 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
           />
         </div>
 
-        {catalog?.gatewayMode !== 'live' && catalog ? (
+        {catalog?.gatewayMode === 'live' ? (
+          <div className="rounded-xl border border-[#5eead4] bg-[#f0fdfa] px-3.5 py-2.5 text-xs leading-relaxed text-[#115e59]">
+            <strong>Live External AI Active:</strong> Using {catalog.providerId}
+            {catalog.modelId ? ` (${catalog.modelId})` : ''}. Personal data (emails, phone numbers)
+            is always stripped and blocked from external calls regardless of{' '}
+            <code>AI_PRIVACY_APPROVED</code>.
+          </div>
+        ) : catalog ? (
           <div className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400e]">
             <strong>Simulated Demo Mode (₹0 cost):</strong>{' '}
             {catalog.missingCredentialReason ?? 'No live external AI key configured.'} Drafts
@@ -557,6 +564,10 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
                   Contains confidential business data
                 </label>
               </div>
+              <p className="text-[11px] text-[var(--ink-tertiary)]">
+                Personal data (emails, phone numbers) is always stripped and blocked from external
+                AI providers regardless of <code>AI_PRIVACY_APPROVED</code>.
+              </p>
 
               <div className="flex flex-col gap-2 sm:flex-row">
                 <textarea
@@ -578,7 +589,13 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
                   className="btn-primary shrink-0 self-end sm:self-stretch"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  <span>{sending ? 'Running…' : 'Send'}</span>
+                  <span>
+                    {sending
+                      ? catalog?.gatewayMode === 'live'
+                        ? 'Calling AI…'
+                        : 'Generating…'
+                      : 'Send'}
+                  </span>
                 </button>
               </div>
             </form>
@@ -642,6 +659,9 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
                         <p className="mt-1 text-[var(--ink-secondary)]">
                           Audience: {plan.positioning.targetAudience}
                         </p>
+                        <p className="mt-1 text-[var(--ink-tertiary)]">
+                          Tone: {plan.positioning.toneGuidance}
+                        </p>
                       </div>
                       <div>
                         <h4 className="font-bold uppercase text-[var(--ink-tertiary)]">
@@ -666,6 +686,36 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
                       </div>
                       <div>
                         <h4 className="font-bold uppercase text-[var(--ink-tertiary)]">
+                          Milestones ({plan.campaignPlan.recommendedDurationDays} days)
+                        </h4>
+                        <ol className="mt-1 list-decimal space-y-1 pl-4 text-[var(--ink-secondary)]">
+                          {plan.campaignPlan.milestones.map((m) => (
+                            <li key={m}>{m}</li>
+                          ))}
+                        </ol>
+                      </div>
+                      <div>
+                        <h4 className="font-bold uppercase text-[var(--ink-tertiary)]">
+                          Content Formats & Screening Checks
+                        </h4>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {plan.influencerCriteria.contentFormats.map((fmt) => (
+                            <span
+                              key={fmt}
+                              className="rounded border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]"
+                            >
+                              {fmt}
+                            </span>
+                          ))}
+                        </div>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[var(--ink-secondary)]">
+                          {plan.influencerCriteria.screeningChecks.map((check) => (
+                            <li key={check}>{check}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h4 className="font-bold uppercase text-[var(--ink-tertiary)]">
                           EN & Hinglish Hooks
                         </h4>
                         <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ink-secondary)]">
@@ -682,6 +732,14 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
                       </div>
                       <div>
                         <h4 className="font-bold uppercase text-[var(--ink-tertiary)]">
+                          KPIs & Measurement
+                        </h4>
+                        <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ink-secondary)]">
+                          {plan.kpis.map((kpi) => (
+                            <li key={kpi}>{kpi}</li>
+                          ))}
+                        </ul>
+                        <h4 className="mt-3 font-bold uppercase text-[var(--ink-tertiary)]">
                           Matched Public Creators & Limitations
                         </h4>
                         {plan.influencerCriteria.matchedPlatformCreators.length > 0 ? (
@@ -737,6 +795,9 @@ export function AgentsPage({ onNavigate }: { readonly onNavigate?: (route: Route
                       </span>
                       <span className="rounded-full border border-[var(--border-strong)] px-2 py-0.5 text-[10px] font-semibold uppercase">
                         {req.status}
+                      </span>
+                      <span className="rounded-full border border-[#fcd34d] bg-[#fffbeb] px-2 py-0.5 text-[10px] font-semibold text-[#92400e]">
+                        Execution disabled · Review record only
                       </span>
                     </div>
                     <p className="mt-1.5 text-sm font-medium text-[var(--ink)]">{req.summary}</p>

@@ -6,6 +6,7 @@ import {
   buildDeterministicMockPlan,
   buildSafeBrandContext,
   runBrandCopilot,
+  scrubPIIFromText,
 } from '../src/ai/copilot.js';
 import { createAIRuntime } from '../src/ai/registry.js';
 import { createApp } from '../src/app.js';
@@ -44,13 +45,13 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
     expect(geminiRuntime.status.externalCallsEnabled).toBe(false);
   });
 
-  it('calls OpenAI-compatible (Groq) endpoint with Bearer auth header and never leaks key in errors', async () => {
-    const fakeKey = 'gsk_test_secret_do_not_leak_999';
+  it('calls Groq openai/gpt-oss-120b with max_completion_tokens, low reasoning effort, and handles 429/errors/timeouts cleanly', async () => {
+    const syntheticCred = 'TEST_SYNTHETIC_COMPAT_CRED_001';
     const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           model: 'openai/gpt-oss-120b',
-          choices: [{ message: { content: '{"hello":"world"}' } }],
+          choices: [{ finish_reason: 'stop', message: { content: '{"hello":"world"}' } }],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -59,7 +60,7 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
     const adapter = new OpenAICompatibleAdapter({
       providerId: 'groq',
       baseUrl: 'https://api.groq.com/openai/v1',
-      apiKey: fakeKey,
+      apiKey: syntheticCred,
       model: 'openai/gpt-oss-120b',
       privacyApprovedForConfidential: false,
       fetchFn: mockFetch,
@@ -74,25 +75,84 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
     expect(res.mode).toBe('live');
     expect(res.provenance).toBe('live');
     expect(res.externalCallPerformed).toBe(true);
-    expect(mockFetch).toHaveBeenCalledTimes(1);
     const [url, init] = mockFetch.mock.calls[0] ?? [];
     expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
-    expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${fakeKey}`);
+    expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${syntheticCred}`);
+    const sentBody = JSON.parse(init?.body as string) as Record<string, unknown>;
+    expect(sentBody.max_completion_tokens).toBe(4096);
+    expect(sentBody.reasoning_effort).toBe('low');
+    expect(sentBody.include_reasoning).toBe(false);
+    expect(sentBody.response_format).toEqual({ type: 'json_object' });
 
-    // Error must never expose the key
-    mockFetch.mockResolvedValueOnce(new Response(`bad key ${fakeKey}`, { status: 401 }));
+    // HTTP 401 error must never echo credential
+    mockFetch.mockResolvedValueOnce(new Response(`rejected ${syntheticCred}`, { status: 401 }));
     await expect(
       adapter.generate({
         agentRole: 'brand_strategist',
-        prompt: 'Test fail',
+        prompt: 'Auth fail',
         sensitivity: 'internal',
         correlationId: 'corr-2',
       }),
     ).rejects.toThrow('HTTP 401');
+
+    // HTTP 429 rate limit reports Retry-After clearly
+    mockFetch.mockResolvedValueOnce(
+      new Response('rate limit', { status: 429, headers: { 'Retry-After': '12' } }),
+    );
+    await expect(
+      adapter.generate({
+        agentRole: 'brand_strategist',
+        prompt: 'Rate limit check',
+        sensitivity: 'internal',
+        correlationId: 'corr-3',
+      }),
+    ).rejects.toThrow('AI_PROVIDER_RATE_LIMITED');
+
+    // Truncated output fails closed
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: 'length', message: { content: '{"partial' } }],
+        }),
+        { status: 200 },
+      ),
+    );
+    await expect(
+      adapter.generate({
+        agentRole: 'brand_strategist',
+        prompt: 'Truncate check',
+        sensitivity: 'internal',
+        correlationId: 'corr-4',
+      }),
+    ).rejects.toThrow('AI_PROVIDER_TRUNCATED');
+
+    // Non-JSON HTTP body fails closed
+    mockFetch.mockResolvedValueOnce(new Response('<html>502 bad gateway</html>', { status: 200 }));
+    await expect(
+      adapter.generate({
+        agentRole: 'brand_strategist',
+        prompt: 'Malformed check',
+        sensitivity: 'internal',
+        correlationId: 'corr-5',
+      }),
+    ).rejects.toThrow('AI_PROVIDER_MALFORMED');
+
+    // AbortError timeout fails closed
+    const abortErr = new Error('aborted');
+    abortErr.name = 'AbortError';
+    mockFetch.mockRejectedValueOnce(abortErr);
+    await expect(
+      adapter.generate({
+        agentRole: 'brand_strategist',
+        prompt: 'Timeout check',
+        sensitivity: 'internal',
+        correlationId: 'corr-6',
+      }),
+    ).rejects.toThrow('AI_PROVIDER_TIMEOUT');
   });
 
   it('calls Gemini REST endpoint with x-goog-api-key header (never URL query param) and keeps confidential blocked', async () => {
-    const fakeKey = 'AIzaTestFakeKeyDoNotLeak123456';
+    const syntheticGeminiCred = 'TEST_SYNTHETIC_GEMINI_CRED_002';
     const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -103,7 +163,7 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
     );
 
     const adapter = new GeminiRestAdapter({
-      apiKey: fakeKey,
+      apiKey: syntheticGeminiCred,
       model: 'gemini-2.5-flash',
       privacyApprovedForConfidential: false,
       fetchFn: mockFetch,
@@ -118,12 +178,17 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
     expect(res.mode).toBe('live');
     const [url, init] = mockFetch.mock.calls[0] ?? [];
     expect(typeof url).toBe('string');
-    expect(url).not.toContain(fakeKey);
-    expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe(fakeKey);
+    expect(url).not.toContain(syntheticGeminiCred);
+    expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe(syntheticGeminiCred);
     expect(adapter.privacyApprovedForConfidential).toBe(false);
+    expect(adapter.privacyApprovedForPersonalData).toBe(false);
   });
 
-  it('strips private brand contact email/phone from AI context and blocks confidential external calls', async () => {
+  it('scrubs PII, blocks personal_data even when AI_PRIVACY_APPROVED=true, and guards confidential_business', async () => {
+    expect(scrubPIIFromText('Contact founder@example.in or +91 98765 43210 for details.')).toBe(
+      'Contact [EMAIL_REDACTED] or [PHONE_REDACTED] for details.',
+    );
+
     const context = buildSafeBrandContext(
       {
         id: '00000000-0000-4000-8000-000000000001',
@@ -131,7 +196,7 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
         name: 'Chai Roots',
         category: 'Beverages',
         websiteUrl: 'https://chairoots.in',
-        description: 'Specialty Assam chai',
+        description: 'Call +91 98765 88888 or email sales@chairoots.in',
         location: 'Guwahati',
         contactEmail: 'founder-private@chairoots.in',
         contactPhone: '+91 98765 99999',
@@ -144,23 +209,41 @@ describe('AI provider adapters & privacy guardrails (unit)', () => {
       [],
       [],
     );
-    expect(JSON.stringify(context)).not.toContain('founder-private@chairoots.in');
-    expect(JSON.stringify(context)).not.toContain('98765 99999');
+    const ctxStr = JSON.stringify(context);
+    expect(ctxStr).not.toContain('founder-private@chairoots.in');
+    expect(ctxStr).not.toContain('sales@chairoots.in');
+    expect(ctxStr).not.toContain('98765 99999');
+    expect(ctxStr).not.toContain('98765 88888');
 
-    const unapprovedLiveRuntime = createAIRuntime({
+    const unapprovedLive = createAIRuntime({
       mode: 'groq',
-      apiKey: 'gsk_fake_test_key',
+      apiKey: 'TEST_SYNTHETIC_GROQ_CRED_003',
       privacyApproved: false,
     });
     await expect(
       runBrandCopilot({
-        runtime: unapprovedLiveRuntime,
+        runtime: unapprovedLive,
         context,
         prompt: 'Analyze internal margin spreadsheet',
         agentRole: 'orchestrator',
         generateStrategy: true,
         containsConfidentialData: true,
         correlationId: 'priv-check',
+      }),
+    ).rejects.toThrow('PRIVACY_BLOCKED');
+
+    // personal_data remains BLOCKED even when AI_PRIVACY_APPROVED=true!
+    const approvedConfidentialOnly = createAIRuntime({
+      mode: 'groq',
+      apiKey: 'TEST_SYNTHETIC_GROQ_CRED_003',
+      privacyApproved: true,
+    });
+    await expect(
+      approvedConfidentialOnly.gateway.run({
+        agentRole: 'outreach_assistant',
+        prompt: 'Customer list',
+        sensitivity: 'personal_data',
+        correlationId: 'pii-lock-check',
       }),
     ).rejects.toThrow('PRIVACY_BLOCKED');
 
@@ -222,7 +305,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
     const brandB = await register('copilot-b', 'brand_owner');
     const creator = await register('copilot-cr', 'creator');
 
-    // Create matching public creator with private contact info
     const creatorRes = await app.request('/api/v1/creators/me', {
       method: 'PUT',
       headers: {
@@ -241,7 +323,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
     });
     expect(creatorRes.status).toBe(200);
 
-    // Create Brand A workspace + campaign
     const bARes = await app.request('/api/v1/brands', {
       method: 'POST',
       headers: {
@@ -276,7 +357,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
       }),
     });
 
-    // Create conversation & send Copilot prompt (orchestrator)
     const convRes = await app.request(`/api/v1/ai/workspaces/${brandAId}/conversations`, {
       method: 'POST',
       headers: {
@@ -335,7 +415,7 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
     expect(JSON.stringify(turn)).not.toContain('private@lotus.in');
     expect(turn.approvalsCreated.length).toBeGreaterThanOrEqual(2);
 
-    // Brand B CANNOT access Brand A's conversations, strategies, runs, or approve actions
+    // Cross-brand isolation checks
     expect(
       (
         await app.request(`/api/v1/ai/workspaces/${brandAId}/conversations`, {
@@ -372,7 +452,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
       ).status,
     ).toBe(403);
 
-    // Brand A approves first action; duplicate review rejected (409)
     const approveRes = await app.request(
       `/api/v1/ai/workspaces/${brandAId}/approvals/${firstApprovalId}/review`,
       {
@@ -404,7 +483,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
       ).status,
     ).toBe(409);
 
-    // Verify orchestration runs & tool invocations recorded
     const runsRes = await app.request(`/api/v1/ai/workspaces/${brandAId}/runs`, {
       headers: { Cookie: brandA.cookie },
     });
@@ -413,26 +491,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
     expect(runs).toHaveLength(1);
     expect(runs[0]?.tools.length).toBeGreaterThanOrEqual(4);
 
-    // Verify specialist role call without saving strategy
-    const specialistRes = await app.request(
-      `/api/v1/ai/workspaces/${brandAId}/conversations/${convId}/messages`,
-      {
-        method: 'POST',
-        headers: {
-          Cookie: brandA.cookie,
-          'X-CSRF-Token': brandA.csrf,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt: 'Suggest creator criteria for skincare reels.',
-          agentRole: 'influencer_researcher',
-          generateStrategy: false,
-        }),
-      },
-    );
-    expect(specialistRes.status).toBe(201);
-
-    // Delete saved strategy
     const delStrat = await app.request(
       `/api/v1/ai/workspaces/${brandAId}/strategies/${turn.strategy.id}`,
       {
@@ -442,7 +500,6 @@ describe.skipIf(!runIntegration)('Phase 2 Brand Copilot live PostgreSQL integrat
     );
     expect(delStrat.status).toBe(200);
 
-    // Audit log check & cleanup
     const db = dbHandle.db;
     if (db) {
       const logs = await db

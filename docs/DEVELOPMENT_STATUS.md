@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: Phase 2 Complete (v0.3.0)
+Last updated: Post-Phase 2 Hardening & Copilot Evaluation (v0.3.1)
 
 ## Completed & Verified
 
@@ -12,11 +12,17 @@ Last updated: Phase 2 Complete (v0.3.0)
   - Brand Copilot orchestrator (`apps/api/src/ai/copilot.ts`) pulling sanitized brand/campaign/public-creator context from PostgreSQL via `ToolRegistry` (strips private contact emails/phones/rates/earnings), coordinating `orchestrator`, `brand_strategist`, `campaign_strategist`, and `influencer_researcher`, recording `ai_agent_runs` + `ai_tool_invocations`, persisting structured `MarketingStrategyPlan` drafts in INR paise, and queuing consequential actions into `approval_requests`.
   - Human Approval Review API (`POST .../approvals/:approvalId/review`) & UI (`Approve` / `Reject` buttons, reviewer notes, `brand_owner`/`admin` RBAC, audit logs, duplicate-review `409`).
   - Responsive 4-tab desktop & Android UI (`Copilot Chat`, `Strategies`, `Approvals`, `Agents & Runs`) with honest DEMO/LIVE banner.
-  - Verified AI provider comparison documented in `docs/AI_PROVIDER_COMPARISON.md`.
+  - Verified AI provider comparison documented in `docs/AI_PROVIDER_COMPARISON.md`. **Pushed to `origin/main` (`2e52e18`).**
+- **Post-Phase 2 Security Audit, Groq Hardening & Copilot Eval Suite (`v0.3.1`)**:
+  - Full Git history secret scan (`git log --all -p`): zero real credentials found. Replaced 3 synthetic dummy test strings in `apps/api/test/ai-copilot.test.ts` with unmistakable `TEST_SYNTHETIC_*` placeholders (history intentionally preserved without force-push).
+  - Groq `openai/gpt-oss-120b` official API verification & adapter hardening (`max_completion_tokens: 4096`, `reasoning_effort: 'low'`, `include_reasoning: false`, `30s` timeout, explicit `AI_PROVIDER_RATE_LIMITED`, `AI_PROVIDER_MALFORMED`, and `AI_PROVIDER_TRUNCATED` errors, HTTP `429`/`504` route mapping, updated Dec 15, 2026 free-tier limits `10 RPM / 100 RPD / 8K TPM / 200K TPD`).
+  - Privacy gate split: `AI_PRIVACY_APPROVED` governs `confidential_business` **only**; `personal_data` always fails closed unless `privacyApprovedForPersonalData === true` (false on all external adapters). Added `scrubPIIFromText()` redacting raw emails and phone numbers before external prompts.
+  - 5-business synthetic Indian Copilot evaluation suite (`apps/api/src/ai/eval-suite.ts`, `apps/api/test/copilot-eval.test.ts`, CLI runner `pnpm --filter @influence-ai/api eval:copilot`) covering skincare, clothing, restaurant, electronics retail, and D2C food with 9 strict anti-fabrication and INR-math checks.
+  - Copilot UI polish (`apps/web/src/pages/AgentsPage.tsx`): live model display, explicit `personal_data` protection notice, expanded strategy rendering (milestones, content formats, screening checks, KPIs), and `Execution disabled · Review record only` badge on approvals.
 
 ## Remaining Blockers / External Authorisations Needed
 
-- **Live AI API Key (Optional, free tier available)**: No live `AI_API_KEY` is configured in this environment, so runtime runs in honest `mock` mode (`₹0` cost). Recommended setup: create a free GroqCloud account (`https://console.groq.com`), enable **Zero Data Retention (ZDR)** in Data Controls, and configure `AI_PROVIDER_MODE=groq`, `AI_API_KEY`, `AI_MODEL=openai/gpt-oss-120b`, and `AI_PRIVACY_APPROVED=true` server-side.
+- **Live AI API Key (Optional, free tier available)**: No live `AI_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` is configured in this environment, so runtime and evaluation run in honest `mock` mode (`₹0` cost). Live Groq `openai/gpt-oss-120b` verification requires one founder authorisation: create a free GroqCloud account (`https://console.groq.com`), enable **Zero Data Retention (ZDR)** in Data Controls, and configure `AI_PROVIDER_MODE=groq`, `AI_API_KEY`, `AI_MODEL=openai/gpt-oss-120b`, and `AI_PRIVACY_APPROVED=true` (for `confidential_business` only — `personal_data` stays blocked) server-side.
 - **Transactional Email Provider**: `PasswordResetDeliveryAdapter` stays in honest `dev_unconfigured` mode until an email provider is approved.
 - **Scale items for future phases**: Redis/shared rate limiter, PostgreSQL RLS with transaction-per-request checkout.
 

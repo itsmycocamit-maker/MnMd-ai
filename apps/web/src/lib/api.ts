@@ -74,6 +74,7 @@ export interface AgentCatalogPayload {
   readonly modelId: string | null;
   readonly externalCallsEnabled: boolean;
   readonly privacyApprovedForConfidential: boolean;
+  readonly privacyApprovedForPersonalData: boolean;
   readonly missingCredentialReason: string | null;
   readonly provenance: 'demo' | 'live';
   readonly humanApprovalRequiredActions: readonly ConsequentialActionType[];
