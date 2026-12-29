@@ -56,6 +56,9 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
+      - name: Build shared package (required for strict type-aware linting)
+        run: pnpm --filter @influence-ai/shared build
+
       - name: Lint
         run: pnpm lint
 
