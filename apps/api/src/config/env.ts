@@ -11,7 +11,7 @@ const rawEnvSchema = z.object({
   CORS_ORIGINS: z
     .string()
     .default(
-      'http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:4173,http://localhost:4173',
+      'http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:4173,http://localhost:4173,https://localhost,capacitor://localhost',
     ),
   DATABASE_URL: z
     .string()
@@ -91,7 +91,9 @@ export interface AppConfig {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const parsed = rawEnvSchema.safeParse(env);
+  const normalizedEnv: NodeJS.ProcessEnv =
+    !env.API_PORT && env.PORT ? { ...env, API_PORT: env.PORT } : env;
+  const parsed = rawEnvSchema.safeParse(normalizedEnv);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)

@@ -89,7 +89,13 @@ export function createApp(deps: AppDependencies): CreatedApp {
         return config.corsOrigins.includes(origin) ? origin : null;
       },
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Request-ID', 'X-CSRF-Token'],
+      allowHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Request-ID',
+        'X-CSRF-Token',
+        'X-Auth-Transport',
+      ],
       exposeHeaders: ['X-Request-ID'],
       credentials: true,
       maxAge: 600,

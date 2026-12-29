@@ -12,6 +12,7 @@ interface AppShellProps {
   readonly locale: SupportedLocale;
   readonly onToggleLocale: () => void;
   readonly healthStatus: HonestStatusKind;
+  readonly networkOnline?: boolean;
   readonly children: ReactNode;
 }
 
@@ -21,6 +22,7 @@ export function AppShell({
   locale,
   onToggleLocale,
   healthStatus,
+  networkOnline = true,
   children,
 }: AppShellProps) {
   const t = COPY[locale];
@@ -130,53 +132,64 @@ export function AppShell({
 
       {/* Main Column */}
       <div className="flex min-h-screen flex-col lg:pl-60">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 backdrop-blur-sm sm:h-16 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2.5 lg:hidden">
-            <img src="/icon.svg" alt="INFLUENCE AI mark" className="h-7 w-7 rounded-md" />
-            <span className="text-sm font-bold tracking-tight">INFLUENCE AI</span>
-          </div>
+        <header className="safe-top sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--canvas)]/95 backdrop-blur-sm">
+          <div className="flex h-14 items-center justify-between px-4 sm:h-16 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2.5 lg:hidden">
+              <img src="/icon.svg" alt="INFLUENCE AI mark" className="h-7 w-7 rounded-md" />
+              <span className="text-sm font-bold tracking-tight">INFLUENCE AI</span>
+            </div>
 
-          <div className="hidden items-center gap-2 text-xs text-[var(--ink-tertiary)] lg:flex">
-            <span className="font-mono-tabular">v0.2.0</span>
-            <span>·</span>
-            <span>Default currency: ₹ INR</span>
-          </div>
+            <div className="hidden items-center gap-2 text-xs text-[var(--ink-tertiary)] lg:flex">
+              <span className="font-mono-tabular">v0.4.0</span>
+              <span>·</span>
+              <span>Default currency: ₹ INR</span>
+            </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              id="btn-locale-toggle"
-              type="button"
-              onClick={onToggleLocale}
-              className="inline-flex h-8 items-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink)] hover:text-[var(--ink)]"
-              aria-label="Toggle interface language between English and Hinglish"
+            <div className="flex items-center gap-2">
+              <button
+                id="btn-locale-toggle"
+                type="button"
+                onClick={onToggleLocale}
+                className="inline-flex h-8 items-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                aria-label="Toggle interface language between English and Hinglish"
+              >
+                {locale === 'en-IN' ? 'EN / Hinglish' : 'Hinglish / EN'}
+              </button>
+              {user ? (
+                <button
+                  id="btn-header-account"
+                  type="button"
+                  onClick={() => {
+                    onNavigate('account');
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] lg:hidden"
+                >
+                  <UserCircle className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                  <span className="max-w-[80px] truncate">{user.displayName}</span>
+                </button>
+              ) : (
+                <button
+                  id="btn-header-signin"
+                  type="button"
+                  onClick={() => {
+                    onNavigate('auth');
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ink)] px-2.5 text-xs font-semibold text-white lg:hidden"
+                >
+                  <span>{t.signIn}</span>
+                </button>
+              )}
+            </div>
+          </div>
+          {!networkOnline ? (
+            <div
+              role="status"
+              className="border-t border-[#fca5a5] bg-[#fef2f2] px-4 py-1.5 text-center text-xs font-medium text-[#991b1b]"
             >
-              {locale === 'en-IN' ? 'EN / Hinglish' : 'Hinglish / EN'}
-            </button>
-            {user ? (
-              <button
-                id="btn-header-account"
-                type="button"
-                onClick={() => {
-                  onNavigate('account');
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] lg:hidden"
-              >
-                <UserCircle className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                <span className="max-w-[80px] truncate">{user.displayName}</span>
-              </button>
-            ) : (
-              <button
-                id="btn-header-signin"
-                type="button"
-                onClick={() => {
-                  onNavigate('auth');
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ink)] px-2.5 text-xs font-semibold text-white lg:hidden"
-              >
-                <span>{t.signIn}</span>
-              </button>
-            )}
-          </div>
+              No internet connection detected. Live server actions are unavailable until you
+              reconnect.
+            </div>
+          ) : null}
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-8 lg:px-8 lg:pb-12">

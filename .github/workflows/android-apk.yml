@@ -1,0 +1,77 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/shared/**'
+      - 'apps/web/**'
+      - 'apps/mobile/**'
+      - '.github/workflows/android-apk.yml'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Optional HTTPS backend API origin baked into VITE_API_BASE_URL (leave empty for runtime setup inside APK)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package and web production bundle
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || vars.PUBLIC_API_BASE_URL || '' }}
+        run: |
+          pnpm --filter @influence-ai/shared build
+          pnpm --filter @influence-ai/web build
+
+      - name: Sync web bundle into Capacitor Android project
+        run: pnpm --filter @influence-ai/mobile sync
+
+      - name: Build signed debuggable Android APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK exists and inspect size
+        run: |
+          test -f apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload downloadable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: influence-ai-v0.4.0-debug-apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

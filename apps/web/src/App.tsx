@@ -1,10 +1,12 @@
 import type { HealthResponse, PlatformMeta, SupportedLocale } from '@influence-ai/shared';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import type { HonestStatusKind } from './components/StatusIndicator';
 import { fetchHealth, fetchMeta } from './lib/api';
-import { AuthProvider } from './lib/auth';
+import { AuthProvider, useAuth } from './lib/auth';
+import { registerNativeListeners } from './lib/native';
 import { NAV_ITEMS, type RouteKey } from './lib/routes';
+import { isBackendConfigured, isNativeApp } from './lib/runtime-config';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
 import { AgentsPage } from './pages/AgentsPage';
@@ -25,8 +27,12 @@ function pathnameFromRoute(route: RouteKey): string {
 }
 
 function AppContent() {
+  const { refreshMe } = useAuth();
   const [route, setRoute] = useState<RouteKey>(() => routeFromPathname(window.location.pathname));
+  const routeStackRef = useRef<RouteKey[]>([]);
+  const routeRef = useRef<RouteKey>(route);
   const [locale, setLocale] = useState<SupportedLocale>('en-IN');
+  const [networkOnline, setNetworkOnline] = useState(true);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [meta, setMeta] = useState<PlatformMeta | null>(null);
@@ -36,7 +42,23 @@ function AppContent() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
+
   const loadStatus = useCallback((signal?: AbortSignal) => {
+    if (!isBackendConfigured()) {
+      setHealth(null);
+      setMeta(null);
+      setRequestId(null);
+      setLatencyMs(null);
+      setHttpStatus(null);
+      setError(
+        'No backend API URL is configured in this APK yet. Open System Health to connect your HTTPS server or local dev backend.',
+      );
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     Promise.all([fetchHealth(signal), fetchMeta(signal)])
       .then(([healthRes, metaRes]) => {
@@ -61,35 +83,76 @@ function AppContent() {
       });
   }, []);
 
+  const handleNavigate = useCallback((next: RouteKey, pushHistory = true): void => {
+    if (pushHistory && routeRef.current !== next) {
+      routeStackRef.current.push(routeRef.current);
+      if (routeStackRef.current.length > 20) {
+        routeStackRef.current.shift();
+      }
+    }
+    setRoute(next);
+    const targetPath = pathnameFromRoute(next);
+    if (!isNativeApp() && window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0 });
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     loadStatus(controller.signal);
+
     const onPopState = (): void => {
       setRoute(routeFromPathname(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
+
+    const cleanupNative = registerNativeListeners({
+      onBackButton: () => {
+        const previous = routeStackRef.current.pop();
+        if (previous) {
+          setRoute(previous);
+          window.scrollTo({ top: 0 });
+          return true;
+        }
+        if (routeRef.current !== 'overview') {
+          setRoute('overview');
+          window.scrollTo({ top: 0 });
+          return true;
+        }
+        return false;
+      },
+      onNetworkChange: (connected) => {
+        setNetworkOnline((wasConnected) => {
+          if (connected && !wasConnected) {
+            loadStatus();
+          }
+          return connected;
+        });
+      },
+    });
+
     return () => {
       controller.abort();
       window.removeEventListener('popstate', onPopState);
+      cleanupNative();
     };
   }, [loadStatus]);
 
-  const handleNavigate = (next: RouteKey): void => {
-    setRoute(next);
-    const targetPath = pathnameFromRoute(next);
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, '', targetPath);
-    }
-    window.scrollTo({ top: 0 });
-  };
+  const handleBackendUrlChanged = useCallback(() => {
+    loadStatus();
+    void refreshMe();
+  }, [loadStatus, refreshMe]);
 
-  const healthStatus: HonestStatusKind = error
+  const healthStatus: HonestStatusKind = !networkOnline
     ? 'offline'
-    : loading && !health
-      ? 'checking'
-      : health
-        ? health.status
-        : 'offline';
+    : error
+      ? 'offline'
+      : loading && !health
+        ? 'checking'
+        : health
+          ? health.status
+          : 'offline';
 
   return (
     <AppShell
@@ -100,6 +163,7 @@ function AppContent() {
         setLocale((prev) => (prev === 'en-IN' ? 'hi-Latn-IN' : 'en-IN'));
       }}
       healthStatus={healthStatus}
+      networkOnline={networkOnline}
     >
       {route === 'overview' ? (
         <OverviewPage
@@ -132,6 +196,7 @@ function AppContent() {
           onRefresh={() => {
             loadStatus();
           }}
+          onBackendUrlChanged={handleBackendUrlChanged}
         />
       ) : null}
     </AppShell>

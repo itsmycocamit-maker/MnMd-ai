@@ -1,0 +1,29 @@
+{
+  "name": "@influence-ai/mobile",
+  "version": "0.4.0",
+  "private": true,
+  "description": "INFLUENCE AI — Capacitor Android wrapper reusing @influence-ai/web production build.",
+  "type": "module",
+  "scripts": {
+    "sync": "cap sync android",
+    "sync:web": "pnpm --filter @influence-ai/shared build && pnpm --filter @influence-ai/web build && cap sync android",
+    "build:apk:debug": "cd android && ./gradlew assembleDebug",
+    "build:android": "pnpm run sync:web && pnpm run build:apk:debug",
+    "open:android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/browser": "^7.0.5",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/keyboard": "^7.0.6",
+    "@capacitor/network": "^7.0.4",
+    "@capacitor/preferences": "^7.0.4",
+    "@capacitor/splash-screen": "^7.0.5",
+    "@capacitor/status-bar": "^7.0.6"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
+    "typescript": "^5.8.3"
+  }
+}

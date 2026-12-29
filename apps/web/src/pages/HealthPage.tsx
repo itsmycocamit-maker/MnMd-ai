@@ -1,8 +1,17 @@
 import type { HealthResponse, PlatformMeta, SupportedLocale } from '@influence-ai/shared';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Server } from 'lucide-react';
+import { useState, type SubmitEvent } from 'react';
+import { FormAlert } from '../components/FormAlert';
 import { StatusIndicator, type HonestStatusKind } from '../components/StatusIndicator';
-import { API_ROOT } from '../lib/api';
+import { getApiRoot, probeBackendHealth } from '../lib/api';
 import { COPY } from '../lib/i18n';
+import {
+  getApiBaseUrl,
+  isBackendConfigured,
+  isNativeApp,
+  saveRuntimeApiBaseUrl,
+  validateApiBaseUrl,
+} from '../lib/runtime-config';
 
 interface HealthPageProps {
   readonly locale: SupportedLocale;
@@ -15,6 +24,7 @@ interface HealthPageProps {
   readonly loading: boolean;
   readonly healthStatus: HonestStatusKind;
   readonly onRefresh: () => void;
+  readonly onBackendUrlChanged: () => void;
 }
 
 export function HealthPage({
@@ -28,15 +38,57 @@ export function HealthPage({
   loading,
   healthStatus,
   onRefresh,
+  onBackendUrlChanged,
 }: HealthPageProps) {
   const t = COPY[locale];
+  const native = isNativeApp();
+  const configured = isBackendConfigured();
+  const apiRoot = getApiRoot();
+
+  const [serverInput, setServerInput] = useState(getApiBaseUrl());
+  const [testing, setTesting] = useState(false);
+  const [probeMsg, setProbeMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
+  const handleSaveServerUrl = async (e: SubmitEvent) => {
+    e.preventDefault();
+    setProbeMsg(null);
+    const trimmed = serverInput.trim();
+    if (!trimmed) {
+      await saveRuntimeApiBaseUrl('');
+      setProbeMsg({ kind: 'success', text: 'Cleared custom server URL.' });
+      onBackendUrlChanged();
+      return;
+    }
+    const validation = validateApiBaseUrl(trimmed);
+    if (!validation.ok) {
+      setProbeMsg({ kind: 'error', text: validation.error ?? 'Invalid backend URL.' });
+      return;
+    }
+    setTesting(true);
+    try {
+      const probe = await probeBackendHealth(validation.normalized);
+      await saveRuntimeApiBaseUrl(validation.normalized);
+      setServerInput(validation.normalized);
+      setProbeMsg({
+        kind: probe.ok ? 'success' : 'error',
+        text: validation.isLocalHttp
+          ? `${probe.message} (Debug local HTTP mode — do not use HTTP for public hosts.)`
+          : probe.message,
+      });
+      onBackendUrlChanged();
+    } finally {
+      setTesting(false);
+    }
+  };
 
   return (
     <div className="fade-enter space-y-6">
       <header className="flex flex-col gap-4 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5">
           <div className="font-mono-tabular text-xs uppercase tracking-wider text-[var(--ink-tertiary)]">
-            {API_ROOT}/health
+            {configured ? `${apiRoot}/health` : 'No API endpoint configured'}
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
             {t.healthTitle}
@@ -69,9 +121,11 @@ export function HealthPage({
                   : health.status === 'degraded'
                     ? 'Running in degraded mode (database not configured)'
                     : 'One or more critical services are down'
-                : error
-                  ? 'Backend API is unreachable'
-                  : 'Checking backend connectivity…'}
+                : !configured
+                  ? 'Backend server URL not configured yet'
+                  : error
+                    ? 'Backend API is unreachable'
+                    : 'Checking backend connectivity…'}
             </div>
           </div>
           <StatusIndicator status={healthStatus} />
@@ -82,8 +136,19 @@ export function HealthPage({
             <p className="font-semibold">Live check failed</p>
             <p className="mt-1">{error}</p>
             <p className="mt-2 text-xs">
-              Tip: Start the backend with <code className="font-mono-tabular">pnpm dev:api</code>{' '}
-              and ensure Vite proxies <code className="font-mono-tabular">/api</code> to port 3001.
+              {native ? (
+                <>
+                  Enter your deployed HTTPS API URL below (or{' '}
+                  <code className="font-mono-tabular">http://10.0.2.2:3001</code> during local
+                  Android emulator development).
+                </>
+              ) : (
+                <>
+                  Tip: Start the backend with{' '}
+                  <code className="font-mono-tabular">pnpm dev:api</code> and ensure Vite proxies{' '}
+                  <code className="font-mono-tabular">/api</code> to port 3001.
+                </>
+              )}
             </p>
           </div>
         ) : null}
@@ -115,6 +180,49 @@ export function HealthPage({
           </div>
         ) : null}
       </section>
+
+      {native || !configured ? (
+        <section className="surface-card space-y-3 rounded-2xl p-5 sm:p-6">
+          <div className="flex items-center gap-2">
+            <Server className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            <h2 className="text-base font-bold text-[var(--ink)]">Backend Server Connection</h2>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+            This Android build never hardcodes <code className="font-mono-tabular">localhost</code>{' '}
+            or bundles database/AI secrets. Enter the HTTPS origin of your deployed INFLUENCE AI
+            backend (e.g. <code className="font-mono-tabular">https://your-api.onrender.com</code>
+            ), or <code className="font-mono-tabular">http://10.0.2.2:3001</code> when running on an
+            Android emulator on your own computer.
+          </p>
+          {probeMsg ? <FormAlert kind={probeMsg.kind} message={probeMsg.text} /> : null}
+          <form
+            onSubmit={(e) => void handleSaveServerUrl(e)}
+            className="flex flex-col gap-2 sm:flex-row"
+          >
+            <input
+              id="backend-url-input"
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              value={serverInput}
+              onChange={(e) => {
+                setServerInput(e.target.value);
+              }}
+              placeholder="https://your-influence-api.onrender.com"
+              className="input-base font-mono-tabular flex-1"
+            />
+            <button
+              id="btn-save-backend-url"
+              type="submit"
+              disabled={testing}
+              className="btn-primary shrink-0"
+            >
+              {testing ? 'Testing…' : 'Save & Test'}
+            </button>
+          </form>
+        </section>
+      ) : null}
 
       {health ? (
         <section className="surface-card rounded-2xl p-5 sm:p-6">

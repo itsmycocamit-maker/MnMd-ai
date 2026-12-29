@@ -151,13 +151,18 @@ export function createAuthRoutes(
       throw err;
     }
 
-    setAuthCookies(c, sessionTokenPair.token, csrfTokenPair.token, ttlSeconds);
+    const useBearer = c.req.header('x-auth-transport')?.trim().toLowerCase() === 'bearer';
+    if (!useBearer) {
+      setAuthCookies(c, sessionTokenPair.token, csrfTokenPair.token, ttlSeconds);
+    }
 
     return jsonSuccess(
       c,
       {
         user: created.user,
-        csrfToken: csrfTokenPair.token,
+        csrfToken: useBearer ? null : csrfTokenPair.token,
+        authTransport: useBearer ? 'bearer' : 'cookie',
+        ...(useBearer ? { sessionToken: sessionTokenPair.token } : {}),
         sessionExpiresAt: expiresAt.toISOString(),
         brandIds: [],
       },
@@ -224,11 +229,16 @@ export function createAuthRoutes(
     });
 
     const brandIds = await repo.listBrandIdsForUser(record.user.id);
-    setAuthCookies(c, sessionTokenPair.token, csrfTokenPair.token, ttlSeconds);
+    const useBearer = c.req.header('x-auth-transport')?.trim().toLowerCase() === 'bearer';
+    if (!useBearer) {
+      setAuthCookies(c, sessionTokenPair.token, csrfTokenPair.token, ttlSeconds);
+    }
 
     return jsonSuccess(c, {
       user: record.user,
-      csrfToken: csrfTokenPair.token,
+      csrfToken: useBearer ? null : csrfTokenPair.token,
+      authTransport: useBearer ? 'bearer' : 'cookie',
+      ...(useBearer ? { sessionToken: sessionTokenPair.token } : {}),
       sessionExpiresAt: expiresAt.toISOString(),
       brandIds,
     });
@@ -246,7 +256,9 @@ export function createAuthRoutes(
       resourceId: actor.sessionId,
       requestId: c.get('requestId'),
     });
-    clearAuthCookies(c);
+    if (actor.authTransport === 'cookie') {
+      clearAuthCookies(c);
+    }
     return jsonSuccess(c, { loggedOut: true });
   });
 

@@ -38,8 +38,8 @@ export const COPY: Readonly<Record<SupportedLocale, CopySet>> = {
     navAuth: 'Sign In',
     overviewTitle: 'Operating system for India-first influencer marketing',
     overviewSubtitle:
-      'Phase 1 live: real authentication, Brand & Creator onboarding, INR campaign management, and strict data isolation backed by PostgreSQL.',
-    foundationTag: 'Phase 1 · v0.2',
+      'Auth, Brand & Creator onboarding, INR campaigns, and Brand Marketing Copilot backed by PostgreSQL — now packaged for Android.',
+    foundationTag: 'Phase 3 · v0.4.0',
     liveSystemTitle: 'Live backend snapshot',
     noFakeDataNote:
       'No placeholder campaign numbers or fake creator profiles are displayed. Every metric is explicitly labelled as Demo, Self-reported, Verified, or Live.',
@@ -65,8 +65,8 @@ export const COPY: Readonly<Record<SupportedLocale, CopySet>> = {
     navAuth: 'Sign In',
     overviewTitle: 'India-first influencer marketing ka smart OS',
     overviewSubtitle:
-      'Phase 1 live hai: real login/signup, Brand aur Creator onboarding, INR campaign management, aur strict PostgreSQL data safety.',
-    foundationTag: 'Phase 1 · v0.2',
+      'Real login/signup, Brand aur Creator onboarding, INR campaigns, aur Brand Marketing Copilot — PostgreSQL backed, ab Android APK ready.',
+    foundationTag: 'Phase 3 · v0.4.0',
     liveSystemTitle: 'Live backend status',
     noFakeDataNote:
       'Yahan koi fake campaign numbers ya nakli creator profiles nahi hain. Har metric par Demo, Self-reported, Verified, ya Live label hota hai.',

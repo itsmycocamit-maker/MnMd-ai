@@ -14,6 +14,7 @@ export default tseslint.config(
       'test-results/**',
       'playwright-report/**',
       'apps/web/public/sw.js',
+      'apps/mobile/android/**',
     ],
   },
   js.configs.recommended,

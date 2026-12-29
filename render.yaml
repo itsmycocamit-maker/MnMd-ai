@@ -1,0 +1,30 @@
+# Render Blueprint for INFLUENCE AI API (free tier, no credit card required).
+# Pair with Neon Free PostgreSQL (no expiry, no card) — do NOT use Render Free Postgres because it expires in 30 days.
+services:
+  - type: web
+    name: influence-ai-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: LOG_LEVEL
+        value: info
+      - key: CORS_ORIGINS
+        value: https://localhost,capacitor://localhost
+      - key: AI_PROVIDER_MODE
+        value: mock
+      - key: AI_PRIVACY_APPROVED
+        value: 'false'
+      - key: DATABASE_URL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false

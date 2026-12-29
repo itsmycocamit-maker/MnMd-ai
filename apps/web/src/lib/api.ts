@@ -31,10 +31,14 @@ import {
   type UpsertSocialAccountInput,
   type UserSummary,
 } from '@influence-ai/shared';
+import {
+  getApiRoot,
+  getStoredSessionToken,
+  isBackendConfigured,
+  isNativeApp,
+} from './runtime-config';
 
-const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '';
-const normalizedBase = configuredBase.replace(/\/+$/, '');
-export const API_ROOT = `${normalizedBase}${API_BASE_PATH}`;
+export { getApiRoot };
 
 export interface ApiFetchResult<T> {
   readonly data: T;
@@ -99,6 +103,8 @@ export interface CopilotTurnResponse {
 export interface AuthPayload {
   readonly user: UserSummary;
   readonly csrfToken: string | null;
+  readonly authTransport?: 'cookie' | 'bearer';
+  readonly sessionToken?: string;
   readonly brandIds: readonly string[];
   readonly sessionExpiresAt?: string;
   readonly sessionId?: string;
@@ -134,6 +140,59 @@ function readCsrfCookie(): string | null {
   return null;
 }
 
+export async function probeBackendHealth(baseUrl: string): Promise<{
+  readonly ok: boolean;
+  readonly status: number;
+  readonly latencyMs: number;
+  readonly healthStatus?: HealthResponse['status'];
+  readonly message: string;
+}> {
+  const clean = baseUrl.trim().replace(/\/+$/, '');
+  const root = clean.endsWith(API_BASE_PATH) ? clean : `${clean}${API_BASE_PATH}`;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => {
+    controller.abort();
+  }, 15_000);
+  const start = performance.now();
+  try {
+    const res = await fetch(`${root}/health`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    const latencyMs = Math.round(performance.now() - start);
+    const body = (await res.json()) as Envelope<HealthResponse>;
+    if (!body.data) {
+      return {
+        ok: false,
+        status: res.status,
+        latencyMs,
+        message: `Unexpected response from ${root}/health (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      status: res.status,
+      latencyMs,
+      healthStatus: body.data.status,
+      message: `Connected (HTTP ${res.status}, ${latencyMs} ms, status: ${body.data.status}).`,
+    };
+  } catch (err) {
+    const latencyMs = Math.round(performance.now() - start);
+    return {
+      ok: false,
+      status: 0,
+      latencyMs,
+      message:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Connection timed out after 15 seconds (free-tier API may be waking up).'
+          : `Could not reach ${root}/health. Check HTTPS URL, CORS, and network access.`,
+    };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 async function requestJson<T>(
   path: string,
   options?: {
@@ -143,6 +202,14 @@ async function requestJson<T>(
     readonly allowNonOkEnvelope?: boolean;
   },
 ): Promise<ApiFetchResult<T>> {
+  if (!isBackendConfigured()) {
+    throw new ApiClientError(
+      'BACKEND_NOT_CONFIGURED',
+      'Backend API URL is not configured yet. Open System Health → Backend Server Connection to enter your HTTPS API endpoint.',
+      0,
+    );
+  }
+
   const method = options?.method ?? 'GET';
   const start = performance.now();
   const controller = new AbortController();
@@ -155,11 +222,20 @@ async function requestJson<T>(
   };
   options?.signal?.addEventListener('abort', onParentAbort);
 
+  const native = isNativeApp();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options?.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  if (method !== 'GET') {
+  if (native) {
+    const bearer = getStoredSessionToken();
+    if (bearer) {
+      headers.Authorization = `Bearer ${bearer}`;
+    }
+    if (path === '/auth/login' || path === '/auth/register') {
+      headers['X-Auth-Transport'] = 'bearer';
+    }
+  } else if (method !== 'GET') {
     const csrf = inMemoryCsrfToken ?? readCsrfCookie();
     if (csrf) {
       headers['X-CSRF-Token'] = csrf;
@@ -170,13 +246,13 @@ async function requestJson<T>(
     const init: RequestInit = {
       method,
       headers,
-      credentials: 'include',
+      credentials: native ? 'omit' : 'include',
       signal: controller.signal,
     };
     if (options?.body !== undefined) {
       init.body = JSON.stringify(options.body);
     }
-    const response = await fetch(`${API_ROOT}${path}`, init);
+    const response = await fetch(`${getApiRoot()}${path}`, init);
     const latencyMs = Math.round(performance.now() - start);
     const body = (await response.json()) as Envelope<T>;
     const requestId = response.headers.get('X-Request-ID') ?? body.meta?.requestId ?? 'unavailable';
@@ -199,6 +275,22 @@ async function requestJson<T>(
     }
 
     return { data: body.data, requestId, latencyMs, httpStatus: response.status };
+  } catch (err) {
+    if (err instanceof ApiClientError) {
+      throw err;
+    }
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiClientError(
+        'TIMEOUT',
+        'Request timed out after 15 seconds. Please check your connection and try again.',
+        0,
+      );
+    }
+    throw new ApiClientError(
+      'NETWORK_ERROR',
+      err instanceof Error ? err.message : 'Network error reaching backend API.',
+      0,
+    );
   } finally {
     window.clearTimeout(timeout);
     options?.signal?.removeEventListener('abort', onParentAbort);
