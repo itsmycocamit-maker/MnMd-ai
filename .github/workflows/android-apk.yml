@@ -15,9 +15,14 @@ on:
         description: 'Optional HTTPS backend API origin baked into VITE_API_BASE_URL (leave empty for runtime setup inside APK)'
         required: false
         default: ''
+      publish_release:
+        description: 'Update the public GitHub pre-release asset'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android-apk:
@@ -63,10 +68,17 @@ jobs:
         working-directory: apps/mobile/android
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Verify APK exists and inspect size
+      - name: Verify APK exists and inspect checksum
+        id: apk_info
         run: |
-          test -f apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          APK="apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK"
+          SIZE=$(stat --format="%s" "$APK")
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          echo "size_bytes=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK"
+          echo "SHA-256: $SHA"
 
       - name: Upload downloadable APK artifact
         uses: actions/upload-artifact@v4
@@ -75,3 +87,45 @@ jobs:
           path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish or update GitHub Pre-Release APK asset
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish_release != false)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_PATH: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          APK_SIZE: ${{ steps.apk_info.outputs.size_bytes }}
+          APK_SHA256: ${{ steps.apk_info.outputs.sha256 }}
+          TAG: v0.4.0-android.1
+          RELEASE_TITLE: 'INFLUENCE AI v0.4.0 — Android Testing'
+        run: |
+          cat > /tmp/android-release-notes.md <<EOF
+          ## INFLUENCE AI v0.4.0 — Android Testing (Debug APK Pre-Release)
+
+          Automated signed-debuggable Android APK built by GitHub Actions from commit \`${GITHUB_SHA::7}\` (\`main\`).
+
+          ### APK Details
+          - **Application Name:** INFLUENCE AI
+          - **Package ID:** \`com.influenceai.app\`
+          - **Version:** \`0.4.0\` (\`versionCode: 1\`)
+          - **Min / Target Android SDK:** API 23 (Android 6.0+) / API 35 (Android 15)
+          - **File:** \`app-debug.apk\` (\`${APK_SIZE}\` bytes)
+          - **SHA-256:** \`${APK_SHA256}\`
+          - **Signing:** Android Debug certificate (v1 + v2 verified; **not** a Play Store release)
+
+          ### Honest Status Summary
+          - **APK downloadable:** YES (attached under **Assets** below).
+          - **Backend deployed publicly:** Not yet — deploy the free Render + Neon backend via \`docs/FREE_HOSTING_SETUP.md\`, then enter its HTTPS URL in **System Health → Backend Server Connection** inside the app.
+          - **AI Copilot mode:** Honest **Simulated Demo Mode (₹0)** unless a server-side GroqCloud API key (\`openai/gpt-oss-120b\` with ZDR enabled) is configured on your backend.
+          - **Device verification:** Built and verified via CI + \`aapt2\`/\`apksigner\` + Playwright Desktop & Android Pixel 7 E2E tests. Physical device / emulator installation testing remains pending.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+            gh release edit "$TAG" --title "$RELEASE_TITLE" --notes-file /tmp/android-release-notes.md --prerelease
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --target main \
+              --prerelease \
+              --title "$RELEASE_TITLE" \
+              --notes-file /tmp/android-release-notes.md
+          fi
