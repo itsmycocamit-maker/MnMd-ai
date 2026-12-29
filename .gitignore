@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment and secrets (never commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and debug output
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Testing artifacts
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# Local databases / caches
+*.sqlite
+*.sqlite3
+.cache/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

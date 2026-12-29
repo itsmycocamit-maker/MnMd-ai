@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: influence-ai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: influence_ai
+      POSTGRES_USER: influence
+      POSTGRES_PASSWORD: influence_local_dev
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U influence -d influence_ai']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

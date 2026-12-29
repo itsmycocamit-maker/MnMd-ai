@@ -1,0 +1,42 @@
+{
+  "name": "influence-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "INFLUENCE AI — India-first, globally scalable AI-powered influencer marketing platform (foundation monorepo).",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @influence-ai/api --filter @influence-ai/web dev",
+    "dev:api": "pnpm --filter @influence-ai/api dev",
+    "dev:web": "pnpm --filter @influence-ai/web dev",
+    "build": "pnpm --filter @influence-ai/shared build && pnpm --filter @influence-ai/api build && pnpm --filter @influence-ai/web build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm -r test",
+    "test:unit": "pnpm --filter @influence-ai/shared test && pnpm --filter @influence-ai/api test",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "db:generate": "pnpm --filter @influence-ai/api db:generate",
+    "db:migrate": "pnpm --filter @influence-ai/api db:migrate",
+    "db:seed:demo": "pnpm --filter @influence-ai/api db:seed:demo",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.0",
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.25.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.19",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.0",
+    "vitest": "^3.1.2"
+  }
+}

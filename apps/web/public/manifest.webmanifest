@@ -1,0 +1,19 @@
+{
+  "name": "INFLUENCE AI",
+  "short_name": "INFLUENCE AI",
+  "description": "India-first AI-powered influencer marketing platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F7F5F0",
+  "theme_color": "#C2410C",
+  "lang": "en-IN",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
